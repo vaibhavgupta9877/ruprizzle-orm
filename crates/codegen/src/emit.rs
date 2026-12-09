@@ -247,10 +247,18 @@ fn mod_rs_inner(schema: &Schema, has_sql: bool) -> String {
             let aggregate = format_ident!("{}Aggregate", m.name.as_str());
             let aggregate_input = format_ident!("{}AggregateInput", m.name.as_str());
             let repo = format_ident!("{}Repo", m.name.as_str());
-            quote! {
-                pub use self::#module::{
-                    #aggregate, #aggregate_input, #insert, #model, #repo, #update,
-                };
+            if m.is_view() {
+                quote! {
+                    pub use self::#module::{
+                        #aggregate, #aggregate_input, #model, #repo,
+                    };
+                }
+            } else {
+                quote! {
+                    pub use self::#module::{
+                        #aggregate, #aggregate_input, #insert, #model, #repo, #update,
+                    };
+                }
             }
         })
         .collect();
@@ -281,7 +289,11 @@ fn mod_rs_inner(schema: &Schema, has_sql: bool) -> String {
             let aggregate_input = format_ident!("{}AggregateInput", m.name.as_str());
             let repo = format_ident!("{}Repo", m.name.as_str());
             let module = format_ident!("{}", safe_module_name(m.name.as_str()));
-            quote! { #model, #insert, #update, #aggregate, #aggregate_input, #repo, #module, }
+            if m.is_view() {
+                quote! { #model, #aggregate, #aggregate_input, #repo, #module, }
+            } else {
+                quote! { #model, #insert, #update, #aggregate, #aggregate_input, #repo, #module, }
+            }
         })
         .collect();
 
@@ -657,6 +669,75 @@ fn model_rs(schema: &Schema, model: &Model) -> String {
         quote! { const OMITTED_COLUMNS: &'static [&'static str] = &[ #( #omitted_columns ),* ]; }
     };
 
+    let mutation_structs_tokens = if model.is_view() {
+        quote! {}
+    } else {
+        quote! {
+            /// Insert shape: required fields are required, defaulted/optional fields
+            /// are `Option` so the database can fill them in.
+            #[derive(Debug, Clone, Serialize, Deserialize)]
+            #[serde(crate = "::ruprizzle::serde")]
+            pub struct #insert_name {
+                #( #insert_fields )*
+            }
+
+            /// Update shape: every field is `Option` to support explicit nulls.
+            #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+            #[serde(crate = "::ruprizzle::serde")]
+            pub struct #update_name {
+                #( #update_fields )*
+            }
+        }
+    };
+
+    let mutation_repo_tokens = if matches!(model.kind, ruprizzle_core::ir::ModelKind::Table) {
+        quote! {
+            /// Start an `insert` query.
+            pub fn create(&self, _data: #insert_name) -> ::ruprizzle::InsertQuery<'a, #model_name> {
+                let mut insert = ::ruprizzle::InsertQuery::new(self.db.raw_pool());
+                #( #insert_sets )*
+                insert
+            }
+
+            /// Start a multi-row `insert` query.
+            pub fn create_many(
+                &self,
+                _data: Vec<#insert_name>,
+            ) -> ::ruprizzle::InsertManyQuery<'a, #model_name> {
+                let mut q = ::ruprizzle::InsertManyQuery::new(self.db.raw_pool());
+                for _row in _data {
+                    q = q.row([ #( #insert_many_fields )* ]);
+                }
+                q
+            }
+
+            /// Start an `update` query.
+            pub fn update(&self) -> ::ruprizzle::UpdateQuery<'a, #model_name> {
+                ::ruprizzle::UpdateQuery::new(self.db.raw_pool())
+            }
+
+            /// Start a `delete` query.
+            pub fn delete(&self) -> ::ruprizzle::DeleteQuery<'a, #model_name> {
+                ::ruprizzle::DeleteQuery::new(self.db.raw_pool())
+            }
+        }
+    } else if matches!(model.kind, ruprizzle_core::ir::ModelKind::MaterializedView) {
+        let refresh_sql = format!("REFRESH MATERIALIZED VIEW \"{table}\"");
+        quote! {
+            /// Refreshes this materialized view (`REFRESH MATERIALIZED VIEW`).
+            pub async fn refresh(&self) -> Result<u64, ::ruprizzle::Error> {
+                ::ruprizzle::Executor::execute_raw(
+                    self.db.raw_pool(),
+                    ::std::borrow::Cow::Borrowed(#refresh_sql),
+                    ::std::vec::Vec::new(),
+                )
+                .await
+            }
+        }
+    } else {
+        quote! {}
+    };
+
     let header = header();
     let tokens = quote! {
         #header
@@ -787,20 +868,7 @@ fn model_rs(schema: &Schema, model: &Model) -> String {
             }
         }
 
-        /// Insert shape: required fields are required, defaulted/optional fields
-        /// are `Option` so the database can fill them in.
-        #[derive(Debug, Clone, Serialize, Deserialize)]
-        #[serde(crate = "::ruprizzle::serde")]
-        pub struct #insert_name {
-            #( #insert_fields )*
-        }
-
-        /// Update shape: every field is `Option` to support explicit nulls.
-        #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-        #[serde(crate = "::ruprizzle::serde")]
-        pub struct #update_name {
-            #( #update_fields )*
-        }
+        #mutation_structs_tokens
 
         #aggregate_tokens
 
@@ -861,34 +929,7 @@ fn model_rs(schema: &Schema, model: &Model) -> String {
                 ::ruprizzle::SelectQuery::new(self.db.raw_pool())
             }
 
-            /// Start an `insert` query.
-            pub fn create(&self, _data: #insert_name) -> ::ruprizzle::InsertQuery<'a, #model_name> {
-                let mut insert = ::ruprizzle::InsertQuery::new(self.db.raw_pool());
-                #( #insert_sets )*
-                insert
-            }
-
-            /// Start a multi-row `insert` query.
-            pub fn create_many(
-                &self,
-                _data: Vec<#insert_name>,
-            ) -> ::ruprizzle::InsertManyQuery<'a, #model_name> {
-                let mut q = ::ruprizzle::InsertManyQuery::new(self.db.raw_pool());
-                for _row in _data {
-                    q = q.row([ #( #insert_many_fields )* ]);
-                }
-                q
-            }
-
-            /// Start an `update` query.
-            pub fn update(&self) -> ::ruprizzle::UpdateQuery<'a, #model_name> {
-                ::ruprizzle::UpdateQuery::new(self.db.raw_pool())
-            }
-
-            /// Start a `delete` query.
-            pub fn delete(&self) -> ::ruprizzle::DeleteQuery<'a, #model_name> {
-                ::ruprizzle::DeleteQuery::new(self.db.raw_pool())
-            }
+            #mutation_repo_tokens
 
             #tree_repo_tokens
         }

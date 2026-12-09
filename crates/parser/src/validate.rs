@@ -44,6 +44,9 @@ pub(crate) fn validate(schema: &Schema, diags: &mut Diagnostics) {
 /// V01 — every model has exactly one primary key, over fields that exist.
 fn primary_key(model: &Model, diags: &mut Diagnostics) {
     if model.primary_key.fields.is_empty() {
+        if model.is_view() {
+            return;
+        }
         diags.push(SchemaError::MissingPrimaryKey {
             model: model.name.to_string(),
             span: model.primary_key.span.into(),

@@ -365,6 +365,7 @@ fn lower_model(
 
     Model {
         name: ModelName::new(&decl.name),
+        kind: decl.kind,
         table,
         fields,
         primary_key,
@@ -1699,6 +1700,7 @@ fn resolve_implicit_many_to_many(
 
     let synthetic_model = Model {
         name: join_model_ident.clone(),
+        kind: ruprizzle_core::ir::ModelKind::Table,
         table: join_model_name.clone(),
         fields,
         primary_key: PrimaryKey {

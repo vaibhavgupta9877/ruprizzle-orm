@@ -13,7 +13,7 @@
 
 schema = { SOI ~ decl* ~ EOI }
 
-decl = _{ datasource | generator | enum_def | model_def }
+decl = _{ datasource | generator | enum_def | model_def | view_def }
 
 // --- configuration blocks --------------------------------------------------
 
@@ -32,6 +32,7 @@ enum_variant = { doc_comment* ~ ident ~ ("@" ~ "map" ~ "(" ~ string ~ ")")? }
 // --- models ----------------------------------------------------------------
 
 model_def    = { doc_comment* ~ kw_model ~ ident ~ "{" ~ model_member* ~ "}" }
+view_def     = { doc_comment* ~ (kw_materialized_view | kw_view) ~ ident ~ "{" ~ model_member* ~ "}" }
 model_member = _{ block_attr | field }
 
 field = { doc_comment* ~ ident ~ field_type ~ field_attr* }
@@ -73,8 +74,10 @@ boolean = @{ ("true" | "false") ~ !ident_char }
 kw_datasource = @{ "datasource" ~ !ident_char }
 kw_generator  = @{ "generator" ~ !ident_char }
 kw_enum       = @{ "enum" ~ !ident_char }
-kw_model      = @{ "model" ~ !ident_char }
-kw_env        = @{ "env" ~ !ident_char }
+kw_model             = @{ "model" ~ !ident_char }
+kw_view              = @{ "view" ~ !ident_char }
+kw_materialized_view = @{ "materialized_view" ~ !ident_char }
+kw_env               = @{ "env" ~ !ident_char }
 
 doc_comment = ${ "///" ~ " "? ~ doc_text ~ (NEWLINE | &EOI) }
 doc_text    = @{ (!NEWLINE ~ ANY)* }
