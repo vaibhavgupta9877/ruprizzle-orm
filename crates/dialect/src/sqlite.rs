@@ -226,6 +226,10 @@ impl DbDialect for SqliteDialect {
     fn supports_full_join(&self) -> bool {
         false
     }
+
+    fn supports_lateral_join(&self) -> bool {
+        false
+    }
 }
 
 fn sqlite_type_name(ty: ScalarType) -> &'static str {

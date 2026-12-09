@@ -8,8 +8,8 @@ use crate::Error;
 use crate::aggregate::{AggregateEntry, AggregateSet, GroupBy};
 use crate::col::{Column, Projection};
 use crate::compile::{
-    CompiledSql, SetExpr, delete, dialect_for_pool, insert, insert_many, join_select_with_columns,
-    select, select_with_omitted, update_with_sets, upsert,
+    CompiledSql, SetExpr, delete, dialect_for_pool, insert, insert_many,
+    join_select_with_columns_and_lateral, select, select_with_omitted, update_with_sets, upsert,
 };
 use crate::executor::Executor;
 use crate::filter::{Cte, CteQuery, Filter, FilterNode};
@@ -389,6 +389,72 @@ where
         self.join_with::<J, Join2<Maybe<M>, Maybe<J>>>(JoinKind::Full, Some(alias), on)
     }
 
+    /// Adds a `CROSS JOIN` to another model (Cartesian product, no `ON` clause).
+    pub fn cross_join<J: Model>(self) -> SelectQuery<'db, M, Join2<M, J>, I> {
+        self.join_with::<J, Join2<M, J>>(
+            JoinKind::Cross,
+            None,
+            JoinOn {
+                node: FilterNode::And(Vec::new()),
+            },
+        )
+    }
+
+    /// Adds an aliased `CROSS JOIN` to another model.
+    pub fn cross_join_aliased<J: Model>(
+        self,
+        alias: &'static str,
+    ) -> SelectQuery<'db, M, Join2<M, J>, I> {
+        self.join_with::<J, Join2<M, J>>(
+            JoinKind::Cross,
+            Some(alias),
+            JoinOn {
+                node: FilterNode::And(Vec::new()),
+            },
+        )
+    }
+
+    /// Adds a `LEFT JOIN LATERAL (<subquery>) AS <alias> ON TRUE`.
+    ///
+    /// Supported on PostgreSQL and MySQL 8.0.14+; returns an error on SQLite.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if compiling the lateral subquery fails.
+    pub fn left_join_lateral<J: Model>(
+        self,
+        subquery: SelectQuery<'db, J>,
+        alias: &'static str,
+    ) -> Result<SelectQuery<'db, M, LeftJoin2<M, J>, I>, Error> {
+        let compiled_sub = subquery.to_sql()?;
+        Ok(SelectQuery {
+            exec: self.exec,
+            filter: self.filter,
+            projection: Vec::new(),
+            order: self.order,
+            limit: self.limit,
+            offset: self.offset,
+            distinct: self.distinct,
+            ctes: self.ctes,
+            includes: self.includes,
+            join: Some(JoinSpec {
+                kind: JoinKind::LeftLateral,
+                right_table: J::TABLE,
+                right_columns: J::COLUMNS,
+                right_alias: Some(alias),
+                on: JoinOn {
+                    node: FilterNode::And(Vec::new()),
+                },
+                right_deleted_at: None,
+                lateral_subquery: Some(compiled_sub),
+            }),
+            with_deleted: self.with_deleted,
+            only_deleted: self.only_deleted,
+            include_omitted: self.include_omitted,
+            _out: PhantomData,
+        })
+    }
+
     /// Includes soft-deleted rows in the query results (disables default `WHERE deleted_at IS NULL`).
     pub fn with_deleted(mut self) -> Self {
         self.with_deleted = true;
@@ -426,6 +492,7 @@ where
                 right_alias,
                 on: on.into(),
                 right_deleted_at: J::DELETED_AT_COLUMN,
+                lateral_subquery: None,
             }),
             with_deleted: self.with_deleted,
             only_deleted: self.only_deleted,
@@ -554,6 +621,12 @@ where
                         dialect.name()
                     )));
                 }
+                JoinKind::LeftLateral if !dialect.supports_lateral_join() => {
+                    return Err(Error::Message(format!(
+                        "LEFT JOIN LATERAL is not supported by {}",
+                        dialect.name()
+                    )));
+                }
                 _ => {}
             }
         }
@@ -592,22 +665,27 @@ where
     pub(crate) fn to_sql_without_cte(&self) -> Result<CompiledSql, Error> {
         self.check_join_support()?;
         let dialect = self.exec.dialect();
-        let eff_filter = self.effective_filter();
+        let mut eff_filter = self.effective_filter();
         if let Some(ref join) = self.join {
             // `with_deleted()` opts both sides out. `only_deleted()` selects the
             // left model's recycle bin but still joins live right-hand rows.
             let on = match join.right_deleted_at {
-                Some(column) if !self.with_deleted => FilterNode::And(vec![
-                    join.on.node.clone(),
-                    FilterNode::Null {
+                Some(column) if !self.with_deleted => {
+                    let deleted_pred = FilterNode::Null {
                         table: join.right_alias.unwrap_or(join.right_table),
                         column,
                         negated: false,
-                    },
-                ]),
+                    };
+                    if join.kind == JoinKind::Cross {
+                        eff_filter = eff_filter.and(Filter::new(deleted_pred));
+                        join.on.node.clone()
+                    } else {
+                        FilterNode::And(vec![join.on.node.clone(), deleted_pred])
+                    }
+                }
                 _ => join.on.node.clone(),
             };
-            Ok(join_select_with_columns::<M>(
+            Ok(join_select_with_columns_and_lateral::<M>(
                 dialect,
                 M::TABLE,
                 M::COLUMNS,
@@ -616,6 +694,7 @@ where
                 join.right_alias,
                 join.kind,
                 &on,
+                join.lateral_subquery.as_ref(),
                 &eff_filter.node,
                 &self.order,
                 self.limit,

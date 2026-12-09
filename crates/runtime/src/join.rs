@@ -11,6 +11,7 @@ use sqlx::{
 };
 
 use crate::col::Column;
+use crate::compile::CompiledSql;
 use crate::filter::{CmpOp, Filter, FilterNode};
 use crate::model::{Model, RowDecode};
 use crate::offset_row::OffsetRow;
@@ -26,6 +27,10 @@ pub enum JoinKind {
     Right,
     /// `FULL JOIN`.
     Full,
+    /// `CROSS JOIN`.
+    Cross,
+    /// `LEFT JOIN LATERAL (...) ON TRUE`.
+    LeftLateral,
 }
 
 /// A join condition. Internally it is just a `FilterNode`, so it can be:
@@ -86,6 +91,8 @@ pub(crate) struct JoinSpec {
     /// `IS NULL` predicate goes into the `ON` clause, so a `LEFT JOIN` to a
     /// soft-deleted row yields `NULL`s rather than dropping the left row.
     pub right_deleted_at: Option<&'static str>,
+    /// Pre-compiled subquery for `LEFT JOIN LATERAL (...)`.
+    pub lateral_subquery: Option<CompiledSql>,
 }
 
 /// A model that can appear as one side of an explicit join.

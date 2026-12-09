@@ -360,7 +360,7 @@ pub fn join_select<M: Model, J: Model>(
     offset: Option<u64>,
     distinct: bool,
 ) -> CompiledSql {
-    join_select_with_columns(
+    join_select_with_columns_and_lateral(
         dialect,
         left_table,
         M::COLUMNS,
@@ -369,6 +369,7 @@ pub fn join_select<M: Model, J: Model>(
         right_alias,
         join_kind,
         on,
+        None,
         filter,
         order,
         limit,
@@ -377,13 +378,9 @@ pub fn join_select<M: Model, J: Model>(
     )
 }
 
-/// Compile a `SELECT` for a join with the right-hand columns supplied as a slice.
-///
-/// This is the internal entry point used by the query builder, which does not
-/// have the right-hand model type available at the call site.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn join_select_with_columns<M: Model>(
+pub fn join_select_with_columns_and_lateral<M: Model>(
     dialect: &dyn DbDialect,
     left_table: &str,
     left_columns: &[&str],
@@ -392,6 +389,7 @@ pub(crate) fn join_select_with_columns<M: Model>(
     right_alias: Option<&str>,
     join_kind: JoinKind,
     on: &FilterNode,
+    lateral_subquery: Option<&CompiledSql>,
     filter: &FilterNode,
     order: &[OrderBy<M>],
     limit: Option<u64>,
@@ -440,15 +438,33 @@ pub(crate) fn join_select_with_columns<M: Model>(
     c.push(' ');
     c.push_str(join_kind_sql(dialect, join_kind));
     c.push(' ');
-    c.push_quoted(right_table);
 
-    if let Some(alias) = right_alias {
-        c.push_str(" AS ");
-        c.push_quoted(alias);
+    if join_kind == JoinKind::LeftLateral
+        && let Some(sub) = lateral_subquery
+    {
+        let shifted = sub.renumbered(c.binds.len());
+        c.binds.extend(shifted.binds);
+        c.push('(');
+        c.push_str(shifted.sql.as_ref());
+        c.push(')');
+        if let Some(alias) = right_alias {
+            c.push_str(" AS ");
+            c.push_quoted(alias);
+        }
+        c.push_str(" ON TRUE");
+    } else {
+        c.push_quoted(right_table);
+
+        if let Some(alias) = right_alias {
+            c.push_str(" AS ");
+            c.push_quoted(alias);
+        }
+
+        if join_kind != JoinKind::Cross {
+            c.push_str(" ON ");
+            c.push_filter(on);
+        }
     }
-
-    c.push_str(" ON ");
-    c.push_filter(on);
 
     if !matches!(filter, FilterNode::And(v) if v.is_empty()) {
         c.push_str(" WHERE ");
@@ -481,6 +497,8 @@ fn join_kind_sql(dialect: &dyn DbDialect, kind: JoinKind) -> &'static str {
                 "FULL JOIN"
             }
         }
+        JoinKind::Cross => "CROSS JOIN",
+        JoinKind::LeftLateral => "LEFT JOIN LATERAL",
     }
 }
 
