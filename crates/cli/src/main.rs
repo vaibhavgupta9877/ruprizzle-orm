@@ -30,6 +30,7 @@ use ruprizzle_migrate::runner::{compute_checksum, split_statements};
 use ruprizzle_migrate::{Change, MigrationMeta, Migrator, diff, down_sql, up_sql};
 
 mod introspect;
+mod mcp;
 mod seed;
 #[cfg(feature = "studio")]
 mod studio;
@@ -93,6 +94,13 @@ enum Command {
     /// Run the language server for `schema.ruprizzle`.
     Lsp {
         /// Use stdio for LSP transport.
+        #[arg(long, default_value_t = true)]
+        stdio: bool,
+    },
+
+    /// Run a read-only Model Context Protocol (MCP) server over stdio.
+    Mcp {
+        /// Use stdio for MCP JSON-RPC transport.
         #[arg(long, default_value_t = true)]
         stdio: bool,
     },
@@ -290,6 +298,7 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             };
             studio::run_studio(config).await
         }
+        Command::Mcp { stdio: _ } => mcp::run_stdio(&cli.schema).await,
     }
 }
 

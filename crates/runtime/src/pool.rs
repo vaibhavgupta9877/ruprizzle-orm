@@ -721,6 +721,14 @@ impl RoutedPool {
 
     /// Selects the pool a read query should use.
     ///
+    /// Alias for [`select_replica`](Self::select_replica).
+    #[must_use]
+    pub fn replica(&self) -> &Pool {
+        self.select_replica()
+    }
+
+    /// Selects the pool a read query should use.
+    ///
     /// This is a healthy replica chosen by the load-balancing strategy. When no
     /// replica is healthy it is the primary, unless `fallback_to_primary(false)`
     /// was set: then it is the first configured replica, even though it is
