@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-12-09
+
+### Security
+
+- Updated `url` to 2.5.9 (fixes `Url::origin()` stack overflow on nested `blob:` URLs)
+  and `serde_json` to 1.0.157 (`RUSTSEC-2026-0649`).
+- Documented `RUSTSEC-2026-0543` (`chrono` marked unmaintained; no patched release
+  available and `sqlx` 0.8 requires `chrono`) in `deny.toml`, deferred to `2.0.0`
+  alongside `sqlx` 0.9.
+
+### Fixed
+
+- Strip Prisma/`sqlx`-style `?schema=<name>` query parameters in the native
+  `tokio-postgres` URL parser (`strip_driver_param`) so `driver=tokio-postgres`
+  connects cleanly with URLs carrying `?schema=...`.
+
 ## [1.7.0] - 2026-11-13
 
 ### Added

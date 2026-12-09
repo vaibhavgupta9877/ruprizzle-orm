@@ -19,14 +19,14 @@ Meanwhile, the TypeScript ORM ecosystem (**Prisma 6/7/8-RC** and **Drizzle 0.45/
 
 ## 2. Current Implementation Analysis & Rating (`v1.7.0`)
 
-### 2.1 Overall Score: **85 / 100** (Re-validated Live on 2026-12-09; down 1 pt from 86/100 due to new `url 2.5.8` advisory)
+### 2.1 Overall Score: **87 / 100** (Re-validated Live on 2026-12-09 on `v1.7.1`; up from 85/100 after fixing `url`, `serde_json`, `deny.toml`, and `tokio-postgres`)
 
-Grounded in [`ProjectPlan/ProductionReadiness.md`](../ProductionReadiness.md) (§18–§21) and **re-validated live on 2026-12-09** against `dev-main` (`8080cbc`):
+Grounded in [`ProjectPlan/ProductionReadiness.md`](../ProductionReadiness.md) (§18–§21) and **re-validated live on 2026-12-09** against `dev-main`:
 
 | # | Dimension | Weight | Score | Rationale & Live Evidence (2026-12-09) |
 |---|---|---|---|---|
-| 1 | **Correctness & Testing** | 20% | **9.0 / 10** | `cargo test --workspace` (default + live `.env` Postgres/SQLite), `studio` (11/11), `metrics,sqlite-rusqlite` (`RUPRIZZLE_TEST_RUSQLITE=1`), and `cargo xtask examples` all passed. Minor deduction: experimental `postgres-tokio-postgres` `tx_lifecycle` failed `2/5` (`invalid connection string` on `.env` `RUPRIZZLE_TEST_PG_URL`). |
-| 2 | **Security** | 15% | **8.0 / 10** | *(Was 9.0)* `cargo deny check` / `cargo xtask harden` failed on a newly disclosed `url 2.5.8` advisory (`Url::origin()` stack overflow on nested `blob:` URLs; fixable via `cargo update -p url` to `>= 2.5.9`), alongside the two documented `deny.toml` exceptions (`RUSTSEC-2026-0459`, `RUSTSEC-2026-0385`). Panic/indexing/injection audits passed. |
+| 1 | **Correctness & Testing** | 20% | **9.5 / 10** | *(Up from 9.0)* `cargo test --workspace` (default + live `.env` Postgres/SQLite), `studio` (11/11), `metrics,sqlite-rusqlite` (`RUPRIZZLE_TEST_RUSQLITE=1`), `postgres-tokio-postgres` (`tx_lifecycle` 5/5), and `cargo xtask examples` all passed. |
+| 2 | **Security** | 15% | **8.5 / 10** | *(Up from 8.0)* `url` updated to `2.5.9` and `serde_json` to `1.0.157` (`RUSTSEC-2026-0649` resolved); `cargo deny check` and `cargo xtask harden` pass with `RUSTSEC-2026-0543` (`chrono` unmaintained) documented alongside `RUSTSEC-2026-0459` and `RUSTSEC-2026-0385` for `v2.0.0`. |
 | 3 | **Operability & Observability** | 15% | **8.5 / 10** | OpenTelemetry spans (`db.query`), `metrics` facade (`ruprizzle_query_duration_seconds`, `ruprizzle_pool_connections_active`), and slow-query warnings verified passing across `sqlx`, async `rusqlite`, and `*_blocking` paths. |
 | 4 | **Data Safety & Migrations** | 15% | **8.5 / 10** | Transactional rollback on SQLite/Postgres migrations, FK-safe SQLite table rebuilds, UTF-8/comment-aware SQL statement splitting, and `proptest` roundtrip coverage all passed. |
 | 5 | **Architecture & Design** | 10% | **8.5 / 10** | Clean separation of `core`/`parser`/`dialect`/`codegen`/`migrate`/`runtime`; `Error::NotFound` replaces stringly errors; compile-time guard excludes `.include(...)` from `*_blocking`. Minor gap: `*_blocking` misuse inside async tasks is doc-guarded rather than type-enforced. |
@@ -46,8 +46,8 @@ Grounded in [`ProjectPlan/ProductionReadiness.md`](../ProductionReadiness.md) (�
 | `RUPRIZZLE_TEST_RUSQLITE=1 cargo test -p ruprizzle --features "metrics,sqlite-rusqlite,ruprizzle-testkit/sqlite-rusqlite"` | ✅ **PASS** | Native `rusqlite` (`10/10`), `slow_query`, `v1_1_features`, and `metrics` facade green. |
 | `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --all-features` | ✅ **PASS** | Zero rustdoc warnings across 16 documented crates. |
 | `cargo xtask examples` | ✅ **PASS** | `all_examples_all_dialects_compile` and `generated_code_is_pedantic_clean` green. |
-| `cargo xtask harden` / `cargo deny check` | ⚠️ **FAIL (1 new advisory)** | Panic budgets, arithmetic/indexing ceilings, publish coverage (12 crates), and injection audit passed; `cargo deny` failed on `url 2.5.8` (upgradeable to `>= 2.5.9`). |
-| `cargo test -p ruprizzle --features postgres-tokio-postgres --test tx_lifecycle` | ⚠️ **PARTIAL (3/5)** | `sqlx_backends` (`3/3`) passed; `tokio_postgres_backend` (`2/2`) failed with `invalid connection string` on `.env` `RUPRIZZLE_TEST_PG_URL`. |
+| `cargo xtask harden` / `cargo deny check` | ✅ **PASS** | `url 2.5.9` + `serde_json 1.0.157` updated; `RUSTSEC-2026-0543` (`chrono`) documented; all audits & `cargo deny check` green. |
+| `cargo test -p ruprizzle --features postgres-tokio-postgres --test tx_lifecycle` | ✅ **PASS (5/5)** | `strip_driver_param` now strips `?schema=<name>`; both `tokio_postgres_backend` and all 3 `sqlx_backends` tests pass against live Postgres. |
 
 ### 2.2 Architectural Strengths
 - **Zero-Sidecar Pure Rust Stack:** Unlike legacy Prisma (external Rust engine binary) or Node ORMs, `ruprizzle` compiles into a single binary with zero runtime parser/codegen overhead in production dependencies.

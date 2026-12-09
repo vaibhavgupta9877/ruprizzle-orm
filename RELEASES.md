@@ -67,6 +67,16 @@ there is no `v1.5.2` tag and no `ruprizzle` 1.5.2 package on crates.io. Its cont
 ship in `1.6.0` below. Recorded in [CHANGELOG.md](CHANGELOG.md#152---2026-09-30--merged-to-main-not-published).
 
 
+## 1.7.1
+
+Prepared 2026-12-09 for tag `v1.7.1`. Patch release over `1.7.0`; no breaking changes.
+
+- **Security:** `url` updated to `2.5.9` and `serde_json` to `1.0.157` (`RUSTSEC-2026-0649`).
+  Documented `RUSTSEC-2026-0543` (`chrono` marked unmaintained; no patched release available
+  and `sqlx` 0.8 requires `chrono`) in `deny.toml` until `2.0.0` (`sqlx` 0.9).
+- **Native `tokio-postgres`:** `strip_driver_param` now strips Prisma/`sqlx`-style
+  `?schema=<name>` parameters so `driver=tokio-postgres` connects cleanly.
+
 ## 1.7.0
 
 Prepared 2026-11-13 for tag `v1.7.0`. Not described as published until
