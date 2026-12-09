@@ -173,3 +173,58 @@ Builds on existing plans [`01`](01_DependencyModernizationPlan.md), [`07`](07_Ai
 | **P2** | `ruprizzle mcp` Server (schema, drift, read-only query, explain) | `v1.8.0` | Medium | **Implemented** (`ruprizzle mcp` stdio server) |
 | **P2** | Lateral & Cross Joins (`left_join_lateral`, `cross_join`) | `v1.8.0` | Low | **Implemented** (`cross_join`, `left_join_lateral`) |
 | **P3** | `ruprizzle.toml` + `ruprizzle bootstrap` + Studio Export | `v1.8.0` | Medium | **Implemented** (`ruprizzle.toml`, `bootstrap`, `/studio/models/{model}/export`) |
+
+---
+
+## 6. Post-Implementation Audit, Verification & Benchmark Report (`2026-12-09`)
+
+### 6.1 Leak, Safety & Defect Audit
+- **Studio Router Duplicate Caught & Fixed:** Audit of `studio_tests` caught a duplicate `GET /studio/models/{model}/export` registration in `crates/cli/src/studio/routes.rs` (fixed before final commit; all `35/35` `studio_tests` pass).
+- **Resource & Panic Hygiene:**
+  - `cargo xtask harden` passed with **0 panic sites** in `crates/runtime` (budget 5), **3 arithmetic / 29 indexing** (budget 4 / 38), publish coverage verified across all 12 crates, and `cargo deny check` green.
+  - `ruprizzle mcp` (`crates/cli/src/mcp.rs`) uses bounded `BufRead::lines()` over stdio with clean EOF exit, enforces single-statement read-only `SELECT`/`WITH` checks on `explain_sql`, and spawns no background tasks.
+  - Studio `/studio/models/{model}/export` reuses `load_rows` (bounded to `PAGE_SIZE = 50` rows) with RFC 4180 CSV escaping and `null`-preserving JSON output.
+
+### 6.2 Complete Verification Matrix (Post-Enhancements)
+
+| Gate / Suite | Outcome | Scope & Notes |
+|---|---|---|
+| `cargo xtask pre-merge` | ✅ **PASS** | `fmt`, `clippy --workspace --all-targets -- -D warnings`, `lint-drivers` (`sqlite-rusqlite` + `postgres-tokio-postgres`). |
+| `cargo xtask harden` (with `.env`) | ✅ **PASS** | `lint`, full workspace `test` (including live Postgres & SQLite), panic/indexing/publish/injection audits, `cargo deny check`. |
+| `cargo xtask examples` | ✅ **PASS** | `all_examples_all_dialects_compile` (19.0s) & `generated_code_is_pedantic_clean` (6.5s). |
+| `cargo test -p ruprizzle-cli --features studio` | ✅ **PASS** | `11/11` lib + `23/23` bin + `2/2` check + `35/35` `studio_tests`. |
+| `RUPRIZZLE_TEST_RUSQLITE=1 cargo test -p ruprizzle --features "metrics,sqlite-rusqlite,ruprizzle-testkit/sqlite-rusqlite"` | ✅ **PASS** | Native `rusqlite` (`10/10`), `slow_query`, `v1_1_features`, `metrics` facade. |
+| `RUSTDOCFLAGS='-D warnings' cargo doc --workspace --no-deps --all-features` | ✅ **PASS** | Zero rustdoc warnings across all 16 workspace crates. |
+
+### 6.3 Criterion Benchmark Results (`--release`, 2026-12-09)
+
+#### Query Construction (`cargo bench -p ruprizzle --bench query_construction`)
+| Benchmark | Mean Time | Notes |
+|---|---|---|
+| `to_sql_select_by_pk` | **784.21 ns** | Baseline PK lookup SQL compilation |
+| `to_sql_select_filter_order` | **1.789 µs** | Filtered + multi-column ordered `SELECT` |
+| `to_sql_select_in_list` | **2.842 µs** | 50-element `IN (...)` list |
+| `to_sql_select_complex_filter` | **2.110 µs** | Compound `AND` + `BETWEEN` + `LIKE` |
+| `to_sql_select_paginated` | **1.799 µs** | Paginated `LIMIT 20 OFFSET 500` |
+| `prepare_select_by_pk` | **809.52 ns** | Prepared statement compilation |
+| `prepared_rebind_select_by_pk` | **50.78 ns** | Zero-compile parameter rebind |
+| `to_sql_select_with_omitted` *(new)* | **1.187 µs** | `@omit` `NULL AS <col>` projection |
+| `to_sql_cross_join` *(new)* | **758.19 ns** | `CROSS JOIN` compilation |
+| `to_sql_left_join_lateral_postgres` *(new)* | **1.885 µs** | `LEFT JOIN LATERAL (...) ON TRUE` + subquery renumbering |
+
+#### Codegen (`cargo bench -p ruprizzle-codegen --bench codegen`)
+| Benchmark | Mean Time | Notes |
+|---|---|---|
+| `generate_50_models_postgres` | **66.99 ms** | 50 physical table models |
+| `generate_40_models_10_views_omit_postgres` *(new)* | **64.54 ms** | 40 `@omit` models + 5 `view` + 5 `materialized_view` |
+| `generate_typed_sql_10_queries` *(new)* | **3.68 ms** | 10 TypedSQL `.sql` files → typed Rust `sql.rs` |
+
+#### Pool Concurrency (`cargo bench -p ruprizzle --bench concurrency`)
+| Benchmark | Mean Time |
+|---|---|
+| `concurrency/qps_pool_size_1` | **24.14 ms** |
+| `concurrency/qps_pool_size_2` | **9.19 ms** |
+| `concurrency/qps_pool_size_4` | **5.12 ms** |
+| `concurrency/qps_pool_size_8` | **3.18 ms** |
+| `concurrency/tail_latency_2_connections_100_concurrent` | **954.47 µs** |
+| `concurrency/pool_exhaustion_recovers` | **307.86 µs** |
