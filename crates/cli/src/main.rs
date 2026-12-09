@@ -29,6 +29,7 @@ use ruprizzle_migrate::rename::suggest_renames;
 use ruprizzle_migrate::runner::{compute_checksum, split_statements};
 use ruprizzle_migrate::{Change, MigrationMeta, Migrator, diff, down_sql, up_sql};
 
+mod config;
 mod introspect;
 mod mcp;
 mod seed;
@@ -68,6 +69,21 @@ enum Command {
         /// Which database this project targets.
         #[arg(long, default_value = "postgres")]
         provider: String,
+    },
+
+    /// One-shot project setup: `ruprizzle.toml`, schema, `sql/`, codegen, and initial migration.
+    Bootstrap {
+        /// Which database this project targets.
+        #[arg(long, default_value = "sqlite")]
+        provider: String,
+
+        /// Database connection URL to write to `.env` (optional).
+        #[arg(long)]
+        url: Option<String>,
+
+        /// Skip running the initial `migrate dev --name init` step.
+        #[arg(long)]
+        no_migrate: bool,
     },
 
     /// Parse the schema and emit Rust into the generator's output directory.
@@ -227,12 +243,37 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Load .env once, before any command needs environment variables.
     let _ = dotenvy::dotenv();
 
+    let project_cfg = config::ProjectConfig::load_from_dir(Path::new("."))?;
+    let schema_path = if cli.schema == "schema.ruprizzle" {
+        project_cfg.schema.as_str()
+    } else {
+        cli.schema.as_str()
+    };
+
     match &cli.command {
-        Command::Init { provider } => init(&cli.schema, provider),
-        Command::Generate { watch: true } => generate_watch(&cli.schema).await,
-        Command::Generate { watch: false } => generate(&cli.schema),
-        Command::Validate => validate(&cli.schema),
-        Command::Format => format_schema(&cli.schema),
+        Command::Init { provider } => init(schema_path, provider),
+        Command::Bootstrap {
+            provider,
+            url,
+            no_migrate,
+        } => {
+            bootstrap(
+                schema_path,
+                &project_cfg,
+                provider,
+                url.as_deref(),
+                *no_migrate,
+                cli.verbose,
+            )
+            .await
+        }
+        Command::Generate { watch: true } => generate_watch(schema_path).await,
+        Command::Generate { watch: false } => {
+            let sql_dir = project_cfg.sql_dir_for_schema(schema_path);
+            generate_with_sql_dir(schema_path, Some(&sql_dir))
+        }
+        Command::Validate => validate(schema_path),
+        Command::Format => format_schema(schema_path),
         Command::Migrate(MigrateCommand::Dev {
             name,
             accept_data_loss,
@@ -462,6 +503,59 @@ generator client {{
     Ok(())
 }
 
+async fn bootstrap(
+    schema_path: &str,
+    project_cfg: &config::ProjectConfig,
+    provider: &str,
+    url: Option<&str>,
+    no_migrate: bool,
+    verbose: bool,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let migrations_dir = &project_cfg.migrations;
+    let sql_dir = &project_cfg.sql_dir;
+    let base = Path::new(schema_path)
+        .parent()
+        .unwrap_or_else(|| Path::new("."));
+
+    let toml_path = Path::new("ruprizzle.toml");
+    if !toml_path.exists() {
+        fs::write(toml_path, config::ProjectConfig::render_default())?;
+    }
+
+    if !Path::new(schema_path).exists() {
+        init(schema_path, provider)?;
+    }
+
+    if let Some(db_url) = url {
+        let env_path = base.join(".env");
+        fs::write(&env_path, format!("DATABASE_URL={db_url}\n"))?;
+        // SAFETY: single-threaded bootstrap setup before spawning background work.
+        let _ = dotenvy::dotenv_override();
+    }
+
+    let sql_path = Path::new(sql_dir);
+    if !sql_path.exists() {
+        fs::create_dir_all(sql_path)?;
+    }
+
+    generate_with_sql_dir(schema_path, Some(sql_path))?;
+
+    if !no_migrate && resolve_database_url(schema_path, verbose).is_ok() {
+        migrate_dev(
+            schema_path,
+            migrations_dir,
+            Some(&"init".to_owned()),
+            false,
+            false,
+            verbose,
+        )
+        .await?;
+    }
+
+    println!("✓ Bootstrap complete (schema: {schema_path}, sql_dir: {sql_dir})");
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // generate
 // ---------------------------------------------------------------------------
@@ -567,11 +661,13 @@ fn load_typed_sql_files(
     Ok(entries)
 }
 
-fn generate(schema_path: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn generate_with_sql_dir(
+    schema_path: &str,
+    sql_dir: Option<&Path>,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let (schema, source, warnings) = parse_schema(schema_path)?;
     let out_dir = output_dir(schema_path, &schema);
-    let sql_dir = Path::new(schema_path).parent().map(|p| p.join("sql"));
-    let _ = generate_from(&schema, &source, &out_dir, sql_dir.as_deref(), warnings)?;
+    let _ = generate_from(&schema, &source, &out_dir, sql_dir, warnings)?;
     Ok(())
 }
 
