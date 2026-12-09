@@ -183,6 +183,121 @@ pub async fn render_table_grid(
     render(&tmpl)
 }
 
+/// Query parameters for table export (`csv` or `json`).
+#[derive(Debug, Deserialize)]
+pub struct ExportQuery {
+    pub page: Option<usize>,
+    pub search: Option<String>,
+    pub format: Option<String>,
+}
+
+/// Exports the current table page (respecting search filter) as CSV or JSON.
+pub async fn export_table(
+    Path(model_name): Path<String>,
+    Query(query): Query<ExportQuery>,
+    State(state): State<Arc<AppState>>,
+) -> Response {
+    let Some(model) = state.schema.model(&model_name) else {
+        return (StatusCode::NOT_FOUND, "Model not found").into_response();
+    };
+
+    let page = query.page.unwrap_or(1).max(1);
+    let (rows, error) = load_rows(&state, model, page, query.search.as_deref()).await;
+    if let Some(err) = error {
+        return (StatusCode::BAD_GATEWAY, err).into_response();
+    }
+
+    let columns: Vec<&str> = model
+        .fields
+        .values()
+        .filter(|f| f.has_column())
+        .map(|f| f.name.as_str())
+        .collect();
+
+    let fmt = query.format.as_deref().unwrap_or("csv");
+    if fmt.eq_ignore_ascii_case("json") {
+        let json_rows: Vec<serde_json::Map<String, serde_json::Value>> = rows
+            .iter()
+            .map(|row| {
+                let mut map = serde_json::Map::new();
+                for cell in &row.cells {
+                    let v = if cell.is_null {
+                        serde_json::Value::Null
+                    } else {
+                        serde_json::Value::String(cell.value.clone())
+                    };
+                    map.insert(cell.column_name.clone(), v);
+                }
+                map
+            })
+            .collect();
+        let body = serde_json::to_string_pretty(&json_rows).unwrap_or_else(|_| "[]".to_owned());
+        let disp = format!("attachment; filename=\"{model_name}.json\"");
+        return (
+            StatusCode::OK,
+            [
+                (
+                    axum::http::header::CONTENT_TYPE,
+                    "application/json; charset=utf-8",
+                ),
+                (axum::http::header::CONTENT_DISPOSITION, disp.as_str()),
+            ],
+            body,
+        )
+            .into_response();
+    }
+
+    let mut csv = String::new();
+    for (i, col) in columns.iter().enumerate() {
+        if i > 0 {
+            csv.push(',');
+        }
+        push_csv_cell(&mut csv, col);
+    }
+    csv.push('\n');
+    for row in &rows {
+        for (i, col) in columns.iter().enumerate() {
+            if i > 0 {
+                csv.push(',');
+            }
+            let val = row
+                .cells
+                .iter()
+                .find(|c| c.column_name == *col)
+                .filter(|c| !c.is_null)
+                .map_or("", |c| c.value.as_str());
+            push_csv_cell(&mut csv, val);
+        }
+        csv.push('\n');
+    }
+
+    let disp = format!("attachment; filename=\"{model_name}.csv\"");
+    (
+        StatusCode::OK,
+        [
+            (axum::http::header::CONTENT_TYPE, "text/csv; charset=utf-8"),
+            (axum::http::header::CONTENT_DISPOSITION, disp.as_str()),
+        ],
+        csv,
+    )
+        .into_response()
+}
+
+fn push_csv_cell(out: &mut String, cell: &str) {
+    if cell.contains([',', '"', '\n', '\r']) {
+        out.push('"');
+        for ch in cell.chars() {
+            if ch == '"' {
+                out.push('"');
+            }
+            out.push(ch);
+        }
+        out.push('"');
+    } else {
+        out.push_str(cell);
+    }
+}
+
 /// Inserts a new record into the database table.
 pub async fn insert_row(
     Path(model_name): Path<String>,
