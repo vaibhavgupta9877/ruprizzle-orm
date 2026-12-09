@@ -22,7 +22,7 @@ are also available: `sqlite-rusqlite` for synchronous SQLite and an experimental
 
 ## Status
 
-**The current published version is `1.6.0`** (2026-10-03), live on
+**The current published version is `1.8.0`** (2026-12-10), live on
 crates.io for every crate in the workspace, including
 `ruprizzle-turso` and `ruprizzle-d1`. `1.5.1` (2026-09-13) was the first stable release. Run `scripts/check-release-state.sh` to
 confirm this against the registry rather than taking this page's word for it.
