@@ -29,10 +29,6 @@ pub fn create_router(state: Arc<AppState>) -> Router {
             get(table::render_table_grid),
         )
         .route("/studio/models/{model}/export", get(table::export_table))
-        .route(
-            "/studio/models/{model}/export",
-            get(table::export_table),
-        )
         .route("/studio/models/{model}/rows", post(table::insert_row))
         .route(
             "/studio/models/{model}/rows/{id}/cell",
