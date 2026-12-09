@@ -123,11 +123,13 @@ pub struct VariantDecl {
     pub span: Span,
 }
 
-/// A `model` declaration.
+/// A `model`, `view`, or `materialized_view` declaration.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModelDecl {
     /// Name as written.
     pub name: String,
+    /// Whether this is a table, view, or materialized view.
+    pub kind: ruprizzle_core::ir::ModelKind,
     /// Source location of the name alone.
     pub name_span: Span,
     /// Fields in source order.

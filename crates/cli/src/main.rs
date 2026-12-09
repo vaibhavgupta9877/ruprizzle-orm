@@ -21,7 +21,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use clap::{Parser, Subcommand};
 use notify::{RecursiveMode, Watcher};
 use ruprizzle::{Executor, Pool, Tx};
-use ruprizzle_codegen::generate_all;
+use ruprizzle_codegen::{TypedSqlFile, generate_all_with_sql};
 use ruprizzle_core::SchemaError;
 use ruprizzle_core::ir::{DatasourceUrl, Provider, Schema};
 use ruprizzle_dialect::{check_schema_capabilities, dialect_for};
@@ -29,7 +29,9 @@ use ruprizzle_migrate::rename::suggest_renames;
 use ruprizzle_migrate::runner::{compute_checksum, split_statements};
 use ruprizzle_migrate::{Change, MigrationMeta, Migrator, diff, down_sql, up_sql};
 
+mod config;
 mod introspect;
+mod mcp;
 mod seed;
 #[cfg(feature = "studio")]
 mod studio;
@@ -69,6 +71,21 @@ enum Command {
         provider: String,
     },
 
+    /// One-shot project setup: `ruprizzle.toml`, schema, `sql/`, codegen, and initial migration.
+    Bootstrap {
+        /// Which database this project targets.
+        #[arg(long, default_value = "sqlite")]
+        provider: String,
+
+        /// Database connection URL to write to `.env` (optional).
+        #[arg(long)]
+        url: Option<String>,
+
+        /// Skip running the initial `migrate dev --name init` step.
+        #[arg(long)]
+        no_migrate: bool,
+    },
+
     /// Parse the schema and emit Rust into the generator's output directory.
     Generate {
         /// Regenerate on every change to the schema file.
@@ -93,6 +110,13 @@ enum Command {
     /// Run the language server for `schema.ruprizzle`.
     Lsp {
         /// Use stdio for LSP transport.
+        #[arg(long, default_value_t = true)]
+        stdio: bool,
+    },
+
+    /// Run a read-only Model Context Protocol (MCP) server over stdio.
+    Mcp {
+        /// Use stdio for MCP JSON-RPC transport.
         #[arg(long, default_value_t = true)]
         stdio: bool,
     },
@@ -219,12 +243,37 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Load .env once, before any command needs environment variables.
     let _ = dotenvy::dotenv();
 
+    let project_cfg = config::ProjectConfig::load_from_dir(Path::new("."))?;
+    let schema_path = if cli.schema == "schema.ruprizzle" {
+        project_cfg.schema.as_str()
+    } else {
+        cli.schema.as_str()
+    };
+
     match &cli.command {
-        Command::Init { provider } => init(&cli.schema, provider),
-        Command::Generate { watch: true } => generate_watch(&cli.schema).await,
-        Command::Generate { watch: false } => generate(&cli.schema),
-        Command::Validate => validate(&cli.schema),
-        Command::Format => format_schema(&cli.schema),
+        Command::Init { provider } => init(schema_path, provider),
+        Command::Bootstrap {
+            provider,
+            url,
+            no_migrate,
+        } => {
+            bootstrap(
+                schema_path,
+                &project_cfg,
+                provider,
+                url.as_deref(),
+                *no_migrate,
+                cli.verbose,
+            )
+            .await
+        }
+        Command::Generate { watch: true } => generate_watch(schema_path).await,
+        Command::Generate { watch: false } => {
+            let sql_dir = project_cfg.sql_dir_for_schema(schema_path);
+            generate_with_sql_dir(schema_path, Some(&sql_dir))
+        }
+        Command::Validate => validate(schema_path),
+        Command::Format => format_schema(schema_path),
         Command::Migrate(MigrateCommand::Dev {
             name,
             accept_data_loss,
@@ -290,6 +339,7 @@ async fn run(cli: Cli) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
             };
             studio::run_studio(config).await
         }
+        Command::Mcp { stdio: _ } => mcp::run_stdio(&cli.schema).await,
     }
 }
 
@@ -453,6 +503,59 @@ generator client {{
     Ok(())
 }
 
+async fn bootstrap(
+    schema_path: &str,
+    project_cfg: &config::ProjectConfig,
+    provider: &str,
+    url: Option<&str>,
+    no_migrate: bool,
+    verbose: bool,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let migrations_dir = &project_cfg.migrations;
+    let sql_dir = &project_cfg.sql_dir;
+    let base = Path::new(schema_path)
+        .parent()
+        .unwrap_or_else(|| Path::new("."));
+
+    let toml_path = Path::new("ruprizzle.toml");
+    if !toml_path.exists() {
+        fs::write(toml_path, config::ProjectConfig::render_default())?;
+    }
+
+    if !Path::new(schema_path).exists() {
+        init(schema_path, provider)?;
+    }
+
+    if let Some(db_url) = url {
+        let env_path = base.join(".env");
+        fs::write(&env_path, format!("DATABASE_URL={db_url}\n"))?;
+        // SAFETY: single-threaded bootstrap setup before spawning background work.
+        let _ = dotenvy::dotenv_override();
+    }
+
+    let sql_path = Path::new(sql_dir);
+    if !sql_path.exists() {
+        fs::create_dir_all(sql_path)?;
+    }
+
+    generate_with_sql_dir(schema_path, Some(sql_path))?;
+
+    if !no_migrate && resolve_database_url(schema_path, verbose).is_ok() {
+        migrate_dev(
+            schema_path,
+            migrations_dir,
+            Some(&"init".to_owned()),
+            false,
+            false,
+            verbose,
+        )
+        .await?;
+    }
+
+    println!("✓ Bootstrap complete (schema: {schema_path}, sql_dir: {sql_dir})");
+    Ok(())
+}
+
 // ---------------------------------------------------------------------------
 // generate
 // ---------------------------------------------------------------------------
@@ -506,12 +609,14 @@ fn generate_from(
     schema: &Schema,
     source: &str,
     out_dir: &Path,
+    sql_dir: Option<&Path>,
     warnings: Vec<SchemaError>,
 ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
     print_warnings(source, warnings);
 
     let mod_existed = out_dir.join("mod.rs").exists();
-    let files = generate_all(schema);
+    let sql_files = load_typed_sql_files(sql_dir)?;
+    let files = generate_all_with_sql(schema, &sql_files)?;
     write_generated_files(out_dir, &files)?;
 
     let hash = schema.fingerprint();
@@ -528,10 +633,41 @@ fn generate_from(
     Ok(hash)
 }
 
-fn generate(schema_path: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+fn load_typed_sql_files(
+    sql_dir: Option<&Path>,
+) -> Result<Vec<TypedSqlFile>, Box<dyn std::error::Error + Send + Sync>> {
+    let Some(dir) = sql_dir else {
+        return Ok(Vec::new());
+    };
+    if !dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut entries = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) == Some("sql") {
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let sql = std::fs::read_to_string(&path)?;
+            entries.push(TypedSqlFile {
+                name: stem.to_owned(),
+                sql,
+            });
+        }
+    }
+    entries.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(entries)
+}
+
+fn generate_with_sql_dir(
+    schema_path: &str,
+    sql_dir: Option<&Path>,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let (schema, source, warnings) = parse_schema(schema_path)?;
     let out_dir = output_dir(schema_path, &schema);
-    let _ = generate_from(&schema, &source, &out_dir, warnings)?;
+    let _ = generate_from(&schema, &source, &out_dir, sql_dir, warnings)?;
     Ok(())
 }
 
@@ -611,7 +747,7 @@ fn try_generate(
         return Ok(());
     }
     let out_dir = output_dir(schema_path, &schema);
-    let _ = generate_from(&schema, &source, &out_dir, warnings)?;
+    let _ = generate_from(&schema, &source, &out_dir, None, warnings)?;
     *last_hash = Some(hash);
     Ok(())
 }
@@ -807,7 +943,7 @@ async fn migrate_dev(
     }
 
     let out_dir = output_dir(schema_path, &schema);
-    let _ = generate_from(&schema, &source, &out_dir, Vec::new())?;
+    let _ = generate_from(&schema, &source, &out_dir, None, Vec::new())?;
     save_snapshot(&snapshot, &schema)?;
 
     Ok(())
@@ -858,7 +994,7 @@ async fn migrate_reset(
     }
 
     let out_dir = output_dir(schema_path, &schema);
-    let _ = generate_from(&schema, &source, &out_dir, Vec::new())?;
+    let _ = generate_from(&schema, &source, &out_dir, None, Vec::new())?;
     save_snapshot(&snapshot_path(migrations_dir), &schema)?;
 
     println!("Reset complete");

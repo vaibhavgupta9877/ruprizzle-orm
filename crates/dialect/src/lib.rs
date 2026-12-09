@@ -328,6 +328,11 @@ pub trait DbDialect: Send + Sync {
         true
     }
 
+    /// Whether `LEFT JOIN LATERAL (...)` is supported.
+    fn supports_lateral_join(&self) -> bool {
+        true
+    }
+
     /// Whether `INTERSECT` is supported.
     fn supports_intersect(&self) -> bool {
         true

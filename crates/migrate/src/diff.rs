@@ -54,23 +54,32 @@ fn diff_enums(prev: &Schema, next: &Schema, changes: &mut Vec<Change>) {
 }
 
 fn diff_models(prev: &Schema, next: &Schema, changes: &mut Vec<Change>) {
-    // Create new models.
+    // Create new physical table models (views are managed by custom SQL).
     for (name, model) in &next.models {
-        if !prev.models.contains_key(name) {
+        if model.is_view() {
+            continue;
+        }
+        if prev.models.get(name).is_none_or(Model::is_view) {
             changes.push(Change::CreateModel(model.clone()));
         }
     }
 
-    // Drop removed models.
+    // Drop removed physical table models.
     for (name, model) in &prev.models {
-        if !next.models.contains_key(name) {
+        if model.is_view() {
+            continue;
+        }
+        if next.models.get(name).is_none_or(Model::is_view) {
             changes.push(Change::DropModel(name.clone(), model.table.clone()));
         }
     }
 
-    // Compare existing models.
+    // Compare existing physical table models.
     for (name, next_model) in &next.models {
-        if let Some(prev_model) = prev.models.get(name) {
+        if next_model.is_view() {
+            continue;
+        }
+        if let Some(prev_model) = prev.models.get(name).filter(|m| !m.is_view()) {
             diff_columns(name, prev_model, next_model, changes);
             diff_indexes(name, prev_model, next_model, changes);
             diff_uniques(name, prev_model, next_model, changes);

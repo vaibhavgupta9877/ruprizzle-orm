@@ -139,6 +139,7 @@ fn blog_schema() -> Schema {
         ModelName::new("User"),
         Model {
             name: ModelName::new("User"),
+            kind: ruprizzle_core::ir::ModelKind::Table,
             table: "users".to_owned(),
             fields: user_fields,
             primary_key: PrimaryKey {
@@ -162,6 +163,7 @@ fn blog_schema() -> Schema {
         ModelName::new("Post"),
         Model {
             name: ModelName::new("Post"),
+            kind: ruprizzle_core::ir::ModelKind::Table,
             table: "posts".to_owned(),
             fields: post_fields,
             primary_key: PrimaryKey {

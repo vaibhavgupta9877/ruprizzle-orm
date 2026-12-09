@@ -60,6 +60,69 @@ pauses between uploads to let that indexing propagate. Live publishes are refuse
 when `CI` or `GITHUB_ACTIONS` is set, so the workflow is the only automated path.
 
 
+## 1.5.2 — merged, not published
+
+Prepared on 2026-09-30 and merged into `main`, but never tagged and never uploaded:
+there is no `v1.5.2` tag and no `ruprizzle` 1.5.2 package on crates.io. Its contents
+ship in `1.6.0` below. Recorded in [CHANGELOG.md](CHANGELOG.md#152---2026-09-30--merged-to-main-not-published).
+
+
+## 1.8.0
+
+Prepared 2026-12-10 for tag `v1.8.0`. Additive over `1.7.1`; no breaking changes.
+
+- Field-level `@omit` attribute with `#[serde(skip_serializing)]`, default `NULL AS <col>`
+  projection omission, and `SelectQuery::include_omitted()`.
+- `view` and `materialized_view` blocks in `schema.ruprizzle` (read-only models,
+  `.refresh()` on materialized views, skipped by table-diff/drift checks).
+- `SelectQuery::cross_join`, `cross_join_aliased`, and `left_join_lateral` (PostgreSQL
+  and MySQL 8+; explicit capability error on SQLite).
+- TypedSQL code generation (`sql/*.sql` with `-- @param` / `-- @returns` annotations).
+- `ruprizzle mcp` stdio Model Context Protocol (JSON-RPC 2.0) server (`schema_inspect`,
+  `check_manifest`, `explain_sql`).
+- `RoutedPool::replica()` explicit read-replica pool accessor alias.
+- `ruprizzle.toml` project configuration and `ruprizzle bootstrap` command.
+- Ruprizzle Studio CSV and JSON table export endpoint (`/studio/models/{model}/export`).
+
+## 1.7.1
+
+Prepared 2026-12-09 for tag `v1.7.1`. Patch release over `1.7.0`; no breaking changes.
+
+- **Security:** `url` updated to `2.5.9` and `serde_json` to `1.0.157` (`RUSTSEC-2026-0649`).
+  Documented `RUSTSEC-2026-0543` (`chrono` marked unmaintained; no patched release available
+  and `sqlx` 0.8 requires `chrono`) in `deny.toml` until `2.0.0` (`sqlx` 0.9).
+- **Native `tokio-postgres`:** `strip_driver_param` now strips Prisma/`sqlx`-style
+  `?schema=<name>` parameters so `driver=tokio-postgres` connects cleanly.
+
+## 1.7.0
+
+Prepared 2026-11-13 for tag `v1.7.0`. Not described as published until
+`scripts/check-release-state.sh --expect 1.7.0` confirms the registry serves it. Additive
+over `1.6.0`; no breaking changes.
+
+- **Synchronous SQLite reads** on the native rusqlite backend: `fetch_all_blocking`,
+  `fetch_optional_blocking`, `fetch_one_blocking`, `count_blocking` and `exists_blocking`.
+  They block the calling thread, so use them from synchronous code or from work already on
+  a blocking thread. Do not call them from an async task.
+- **Typed not-found:** `fetch_one`, `fetch_one_blocking`, `exec_one` and `Tx::fetch_one`
+  return `Error::NotFound` (kind `not_found`) instead of `Error::Message`. Match on the
+  variant, not the message text.
+- **Observability fix:** the native rusqlite read path emits spans, query metrics and
+  slow-query warnings again.
+- **Security:** `rustls`, `rustls-webpki` and `webpki-roots` updated. Two documented
+  `cargo deny` exceptions: RUSTSEC-2026-0459 (bundled SQLite, waiting on sqlx 0.9) and
+  RUSTSEC-2026-0385 (`ctutils`, whose patched versions need Rust 1.87 against the MSRV of 1.85).
+
+**Upgrading from `1.6.0`.** No code changes unless you match on `Error::Message` for missing
+rows. Switch those matches to `Error::NotFound`.
+
+**Known gaps.** The `ctutils` exception stays until the MSRV is raised. The Turso and D1
+adapters are still tested only against local fakes; the live smoke tests have not run
+against the hosted services.
+
+Full detail in [CHANGELOG.md](CHANGELOG.md#170---2026-11-13).
+
+
 ## 1.6.0
 
 Published 2026-10-03 from tag `v1.6.0`. Additive over `1.5.1`, with one behaviour

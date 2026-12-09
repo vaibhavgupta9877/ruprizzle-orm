@@ -38,32 +38,130 @@ impl CompiledSql {
         if offset == 0 || self.binds.is_empty() || !self.sql.contains('$') {
             return self.clone();
         }
-        let mut sql = String::with_capacity(self.sql.len());
-        let bytes = self.sql.as_bytes();
-        let mut i = 0;
-        while i < bytes.len() {
-            if bytes[i] == b'$' {
-                let mut j = i + 1;
-                while j < bytes.len() && bytes[j].is_ascii_digit() {
-                    j += 1;
-                }
-                if j > i + 1 {
-                    let n = bytes[i + 1..j]
-                        .iter()
-                        .fold(0usize, |acc, b| acc * 10 + (b - b'0') as usize);
-                    let _ = write!(sql, "${}", n + offset);
-                    i = j;
-                    continue;
-                }
-            }
-            sql.push(bytes[i] as char);
-            i += 1;
-        }
+        let sql = renumber_postgres_parameters(&self.sql, offset);
         Self {
             sql: Cow::Owned(sql),
             binds: self.binds.clone(),
         }
     }
+}
+
+// Rewrite only PostgreSQL bind tokens. Copy quoted strings, identifiers and
+// comments verbatim; all copying is by char so UTF-8 is preserved.
+fn renumber_postgres_parameters(sql: &str, offset: usize) -> String {
+    let mut out = String::with_capacity(sql.len());
+    let mut chars = sql.char_indices().peekable();
+    while let Some((pos, ch)) = chars.next() {
+        out.push(ch);
+        match ch {
+            '\'' | '"' => {
+                let prefix = sql.get(..pos).unwrap_or_default();
+                let mut preceding = prefix.chars().rev();
+                let escapes = ch == '\''
+                    && matches!(preceding.next(), Some('e' | 'E'))
+                    && !preceding.next().is_some_and(is_sql_identifier_char);
+                while let Some((_, c)) = chars.next() {
+                    out.push(c);
+                    if escapes && c == '\\' {
+                        if let Some((_, escaped)) = chars.next() {
+                            out.push(escaped);
+                        }
+                    } else if c == ch {
+                        if chars.peek().is_some_and(|(_, next)| *next == ch) {
+                            chars.next();
+                            out.push(ch);
+                        } else {
+                            break;
+                        }
+                    }
+                }
+            }
+            '-' if chars.peek().is_some_and(|(_, c)| *c == '-') => {
+                for (_, c) in chars.by_ref() {
+                    out.push(c);
+                    if c == '\n' {
+                        break;
+                    }
+                }
+            }
+            '/' if chars.peek().is_some_and(|(_, c)| *c == '*') => {
+                chars.next();
+                out.push('*');
+                let mut depth = 1usize;
+                while let Some((_, c)) = chars.next() {
+                    out.push(c);
+                    if c == '/' && chars.peek().is_some_and(|(_, c)| *c == '*') {
+                        chars.next();
+                        out.push('*');
+                        depth = depth.saturating_add(1);
+                    } else if c == '*' && chars.peek().is_some_and(|(_, c)| *c == '/') {
+                        chars.next();
+                        out.push('/');
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                }
+            }
+            '$' if !sql
+                .get(..pos)
+                .and_then(|s| s.chars().next_back())
+                .is_some_and(is_sql_identifier_char) =>
+            {
+                if chars.peek().is_some_and(|(_, c)| c.is_ascii_digit()) {
+                    let mut digits = String::new();
+                    while chars.peek().is_some_and(|(_, c)| c.is_ascii_digit()) {
+                        if let Some((_, c)) = chars.next() {
+                            digits.push(c);
+                        }
+                    }
+                    if let Some(n) = digits
+                        .parse::<usize>()
+                        .ok()
+                        .and_then(|n| n.checked_add(offset))
+                    {
+                        let _ = write!(out, "{n}");
+                    } else {
+                        out.push_str(&digits);
+                    }
+                } else {
+                    let mut look = chars.clone();
+                    let mut tag = String::from("$");
+                    for (_, c) in look.by_ref() {
+                        if c == '$' {
+                            tag.push(c);
+                            break;
+                        }
+                        if !(c == '_' || c.is_alphanumeric()) {
+                            break;
+                        }
+                        tag.push(c);
+                    }
+                    if tag.len() > 1 && tag.ends_with('$') {
+                        for _ in tag.chars().skip(1) {
+                            chars.next();
+                        }
+                        out.push_str(tag.get(1..).unwrap_or_default());
+                        let mut body = String::new();
+                        for (_, c) in chars.by_ref() {
+                            body.push(c);
+                            if body.ends_with(&tag) {
+                                break;
+                            }
+                        }
+                        out.push_str(&body);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+fn is_sql_identifier_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '$'
 }
 
 /// Compile a `SELECT` for `M`.
@@ -79,6 +177,23 @@ pub fn select<M: Model>(
     offset: Option<u64>,
     distinct: bool,
 ) -> CompiledSql {
+    select_with_omitted(
+        dialect, table, projection, filter, order, limit, offset, distinct, false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn select_with_omitted<M: Model>(
+    dialect: &dyn DbDialect,
+    table: &str,
+    projection: &[&str],
+    filter: &FilterNode,
+    order: &[OrderBy<M>],
+    limit: Option<u64>,
+    offset: Option<u64>,
+    distinct: bool,
+    include_omitted: bool,
+) -> CompiledSql {
     let mut c = Compiler::new(dialect);
 
     c.push_str("SELECT ");
@@ -89,6 +204,7 @@ pub fn select<M: Model>(
     // projection and the model does not declare its columns. Generated models
     // always declare `COLUMNS`, so this compiles to an explicit, narrow list
     // and lets `FromRow` decode by ordinal instead of by name.
+    let explicit_projection = !projection.is_empty();
     let projection = if projection.is_empty() && !M::COLUMNS.is_empty() {
         M::COLUMNS
     } else {
@@ -101,9 +217,14 @@ pub fn select<M: Model>(
             if i > 0 {
                 c.push_str(", ");
             }
-            c.push_quoted(table);
-            c.push('.');
-            c.push_quoted(col);
+            if !explicit_projection && !include_omitted && M::OMITTED_COLUMNS.contains(col) {
+                c.push_str("NULL AS ");
+                c.push_quoted(col);
+            } else {
+                c.push_quoted(table);
+                c.push('.');
+                c.push_quoted(col);
+            }
         }
     }
 
@@ -120,14 +241,10 @@ pub fn select<M: Model>(
         c.push_order(order);
     }
 
-    if let Some(n) = limit {
-        c.push_str(" LIMIT ");
-        c.push_str(&n.to_string());
-    }
-
-    if let Some(n) = offset {
-        c.push_str(" OFFSET ");
-        c.push_str(&n.to_string());
+    let pagination = dialect.limit_offset(limit, offset);
+    if !pagination.is_empty() {
+        c.push(' ');
+        c.push_str(&pagination);
     }
 
     c.finish()
@@ -243,7 +360,7 @@ pub fn join_select<M: Model, J: Model>(
     offset: Option<u64>,
     distinct: bool,
 ) -> CompiledSql {
-    join_select_with_columns(
+    join_select_with_columns_and_lateral(
         dialect,
         left_table,
         M::COLUMNS,
@@ -252,6 +369,7 @@ pub fn join_select<M: Model, J: Model>(
         right_alias,
         join_kind,
         on,
+        None,
         filter,
         order,
         limit,
@@ -260,13 +378,9 @@ pub fn join_select<M: Model, J: Model>(
     )
 }
 
-/// Compile a `SELECT` for a join with the right-hand columns supplied as a slice.
-///
-/// This is the internal entry point used by the query builder, which does not
-/// have the right-hand model type available at the call site.
 #[must_use]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn join_select_with_columns<M: Model>(
+pub fn join_select_with_columns_and_lateral<M: Model>(
     dialect: &dyn DbDialect,
     left_table: &str,
     left_columns: &[&str],
@@ -275,6 +389,7 @@ pub(crate) fn join_select_with_columns<M: Model>(
     right_alias: Option<&str>,
     join_kind: JoinKind,
     on: &FilterNode,
+    lateral_subquery: Option<&CompiledSql>,
     filter: &FilterNode,
     order: &[OrderBy<M>],
     limit: Option<u64>,
@@ -323,15 +438,33 @@ pub(crate) fn join_select_with_columns<M: Model>(
     c.push(' ');
     c.push_str(join_kind_sql(dialect, join_kind));
     c.push(' ');
-    c.push_quoted(right_table);
 
-    if let Some(alias) = right_alias {
-        c.push_str(" AS ");
-        c.push_quoted(alias);
+    if join_kind == JoinKind::LeftLateral
+        && let Some(sub) = lateral_subquery
+    {
+        let shifted = sub.renumbered(c.binds.len());
+        c.binds.extend(shifted.binds);
+        c.push('(');
+        c.push_str(shifted.sql.as_ref());
+        c.push(')');
+        if let Some(alias) = right_alias {
+            c.push_str(" AS ");
+            c.push_quoted(alias);
+        }
+        c.push_str(" ON TRUE");
+    } else {
+        c.push_quoted(right_table);
+
+        if let Some(alias) = right_alias {
+            c.push_str(" AS ");
+            c.push_quoted(alias);
+        }
+
+        if join_kind != JoinKind::Cross {
+            c.push_str(" ON ");
+            c.push_filter(on);
+        }
     }
-
-    c.push_str(" ON ");
-    c.push_filter(on);
 
     if !matches!(filter, FilterNode::And(v) if v.is_empty()) {
         c.push_str(" WHERE ");
@@ -343,14 +476,10 @@ pub(crate) fn join_select_with_columns<M: Model>(
         c.push_order(order);
     }
 
-    if let Some(n) = limit {
-        c.push_str(" LIMIT ");
-        c.push_str(&n.to_string());
-    }
-
-    if let Some(n) = offset {
-        c.push_str(" OFFSET ");
-        c.push_str(&n.to_string());
+    let pagination = dialect.limit_offset(limit, offset);
+    if !pagination.is_empty() {
+        c.push(' ');
+        c.push_str(&pagination);
     }
 
     c.finish()
@@ -368,6 +497,8 @@ fn join_kind_sql(dialect: &dyn DbDialect, kind: JoinKind) -> &'static str {
                 "FULL JOIN"
             }
         }
+        JoinKind::Cross => "CROSS JOIN",
+        JoinKind::LeftLateral => "LEFT JOIN LATERAL",
     }
 }
 
@@ -428,14 +559,10 @@ pub fn aggregate_select<M: Model>(
         c.push_order(order);
     }
 
-    if let Some(n) = limit {
-        c.push_str(" LIMIT ");
-        c.push_str(&n.to_string());
-    }
-
-    if let Some(n) = offset {
-        c.push_str(" OFFSET ");
-        c.push_str(&n.to_string());
+    let pagination = dialect.limit_offset(limit, offset);
+    if !pagination.is_empty() {
+        c.push(' ');
+        c.push_str(&pagination);
     }
 
     c.finish()
@@ -1679,27 +1806,8 @@ impl<'d> Compiler<'d> {
             return;
         }
 
-        let offset = self.binds.len();
-        let bytes = sql.as_bytes();
-        let mut i = 0;
-        while i < bytes.len() {
-            if bytes[i] == b'$' {
-                let mut j = i + 1;
-                while j < bytes.len() && bytes[j].is_ascii_digit() {
-                    j += 1;
-                }
-                if j > i + 1 {
-                    let n = bytes[i + 1..j]
-                        .iter()
-                        .fold(0usize, |acc, b| acc * 10 + (b - b'0') as usize);
-                    self.sql.push_str(&self.dialect.placeholder(offset + n - 1));
-                    i = j;
-                    continue;
-                }
-            }
-            self.sql.push(bytes[i] as char);
-            i += 1;
-        }
+        self.sql
+            .push_str(&renumber_postgres_parameters(sql, self.binds.len()));
         self.binds.extend(subquery.binds.iter().cloned());
     }
 
@@ -2111,6 +2219,51 @@ mod tests {
         const TABLE: &'static str = "users";
     }
     unit_row_decode!(User);
+
+    #[test]
+    fn renumbering_preserves_sql_text_and_unicode() {
+        let sql = "SELECT \"café$1\", '$1', E'escaped\\\'$2', $$ $3 $$, $body$ $4 $body$, café$5 FROM \"日本語\" WHERE id = $1 /* $2 /* $3 */ $4 */ -- $5\nAND x = $2";
+        let compiled = CompiledSql {
+            sql: sql.into(),
+            binds: vec![Value::I64(1), Value::I64(2)],
+        };
+        let expected = sql
+            .replace("id = $1", "id = $4")
+            .replace("x = $2", "x = $5");
+        assert_eq!(compiled.renumbered(3).sql, expected);
+        let mut compiler = Compiler::new(pg());
+        compiler.push_bind(Value::I64(0));
+        compiler.push_subquery(&compiled);
+        assert_eq!(
+            compiler.finish().sql,
+            format!(
+                "$1{}",
+                sql.replace("id = $1", "id = $2")
+                    .replace("x = $2", "x = $3")
+            )
+        );
+    }
+
+    #[test]
+    fn offset_only_select_uses_dialect_pagination() {
+        for (dialect, expected) in [
+            (sqlite(), "LIMIT -1 OFFSET 2"),
+            (mysql(), "LIMIT 18446744073709551615 OFFSET 2"),
+            (pg(), "OFFSET 2"),
+        ] {
+            let query = select::<User>(
+                dialect,
+                "users",
+                &[],
+                &FilterNode::And(vec![]),
+                &[],
+                None,
+                Some(2),
+                false,
+            );
+            assert!(query.sql.ends_with(expected), "{}", query.sql);
+        }
+    }
 
     #[derive(Default)]
     struct JoinUser;

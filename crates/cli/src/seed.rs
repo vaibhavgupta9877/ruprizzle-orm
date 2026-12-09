@@ -298,6 +298,7 @@ mod tests {
         );
         Model {
             name: ModelName::new("User"),
+            kind: ruprizzle_core::ir::ModelKind::Table,
             table: "users".to_owned(),
             fields,
             primary_key: PrimaryKey {

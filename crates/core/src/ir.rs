@@ -267,16 +267,40 @@ pub struct EnumVariant {
 // Models
 // ---------------------------------------------------------------------------
 
-/// A `model` declaration.
+/// Whether a declaration represents a physical table, a SQL view, or a
+/// materialized view.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum ModelKind {
+    /// Physical table (`model`).
+    #[default]
+    Table,
+    /// Read-only SQL view (`view`).
+    View,
+    /// Read-only materialized view (`materialized_view`).
+    MaterializedView,
+}
+
+impl ModelKind {
+    /// Returns `true` when this is a physical table (`ModelKind::Table`).
+    #[must_use]
+    pub const fn is_table(&self) -> bool {
+        matches!(self, Self::Table)
+    }
+}
+
+/// A `model`, `view`, or `materialized_view` declaration.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Model {
     /// Name as written in the schema.
     pub name: ModelName,
-    /// Physical table name.
+    /// Whether this is a physical table, a view, or a materialized view.
+    #[serde(default, skip_serializing_if = "ModelKind::is_table")]
+    pub kind: ModelKind,
+    /// Physical table or view name.
     pub table: String,
     /// Fields in declaration order.
     pub fields: IndexMap<FieldName, Field>,
-    /// The primary key. Always present: validation rejects models without one.
+    /// The primary key. Always present for tables; optional for views.
     pub primary_key: PrimaryKey,
     /// Index declarations, in declaration order.
     pub indexes: Vec<IndexDef>,
@@ -289,6 +313,12 @@ pub struct Model {
 }
 
 impl Model {
+    /// Returns `true` for `view` and `materialized_view` declarations.
+    #[must_use]
+    pub const fn is_view(&self) -> bool {
+        !matches!(self.kind, ModelKind::Table)
+    }
+
     /// Looks up a field by name.
     #[must_use]
     pub fn field(&self, name: &str) -> Option<&Field> {
@@ -532,6 +562,9 @@ pub struct FieldAttrs {
     /// `@deletedAt` — marks soft delete timestamp column.
     #[serde(default)]
     pub is_deleted_at: bool,
+    /// `@omit` — excludes column from default `SELECT` projections and JSON serialization.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_omitted: bool,
     /// `@ignore` — present in the database, absent from generated code.
     pub ignore: bool,
     /// `@db.VarChar(200)` and friends.

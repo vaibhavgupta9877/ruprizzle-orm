@@ -1,3 +1,5 @@
+> **Note (2026-11-13):** **Read §18 first** — reassessment of the post-1.6.0 `dev-main` features (sync SQLite reads, rusqlite fixes, bench harnesses): **86/100** after fixing an observability gap on the native rusqlite read path and a CI-breaking lint failure.
+
 > **Note (2026-08-21):** The section immediately below is a historical snapshot of `0.1.1-beta.1` at `7636f44`. The repository has since moved to `1.0.0-rc.1`. Reassessments follow in §11 (2026-08-18, 86/100), §12 (2026-08-19, 84/100), §13 (2026-08-20, 71/100), §14 (2026-08-21, W4-02 soak waived), §15 (2026-08-21, 92/100 pre-RC), §16 (2026-08-21, 87/100), and **§17 (2026-08-21 — current, 89/100)**. **Read §17 first:** it records that §16's test-isolation blocker and the `metrics` CI gap are both fixed and verified end to end — `cargo test --workspace` against a database is now green (476 passed / 0 failed), leaves no tables in `public`, and leaks no schemas. **§16 for the analysis:** it independently re-ran every §15 gate and confirms the mechanical ones green, but records that §15 never ran the suite against a database. With Postgres attached, `cargo test --workspace` fails reproducibly on a pre-existing test-isolation defect in `crates/migrate/tests/roundtrip_prop.rs`. §16 supersedes §15's 92/100; the project's ≥ 92 definition of done is **not** met today. The §13 gate breaks are genuinely closed and the W4-02 soak waiver in §14 stands.
 
 # Production Readiness Assessment — ruprizzle-orm
@@ -853,3 +855,200 @@ but CI still has not run on this tip and the tag remains 38 commits stale). Othe
 
 The remaining gap to the project's ≥ 92 target is entirely release process: push the branch,
 re-tag, publish the RC, and run the two-week feedback window.
+
+---
+
+## 18. Reassessment of the post-1.6.0 features — 2026-11-13
+
+**Version assessed:** `1.6.0` + unreleased work on `dev-main` (base `10f4905`)
+**Assessor:** Claude (static review + live gates against local PostgreSQL)
+**Scope:** The 42 commits on `dev-main` not in `main`: native rusqlite backend
+fixes, synchronous SQLite reads (`*_blocking`), native Postgres type
+verification, pool/cache/compile changes, and the cross-ORM bench harnesses
+(including the Turso driver baseline).
+
+### Defects found and fixed this pass
+
+| # | Severity | Defect | Fix |
+|---|---|---|---|
+| 1 | **High (operability)** | Every read on `driver=rusqlite` bypassed `trace_and_record_query`: no `db.query` span, no `ruprizzle_query_*` metrics, no slow-query warning. Affected async `fetch_*`/`count`/`exists` (since the direct-decode fast path `c2458cb`, so it shipped in 1.6.0) and all new `*_blocking` methods. A production SQLite deployment on the fast driver was blind. | `aee6ad8` — sync observer shared by both paths; caller's dispatcher and span carried onto the blocking thread; span built only when INFO is enabled. Two regression tests in `crates/runtime/tests/slow_query.rs` (red before, green after). |
+| 2 | **Medium (CI)** | Two merged bench examples (`sqlite_breakdown`, `include_phases`) fail `clippy -D warnings` in the CI `native-driver-workspace` and `feature-combination` jobs — missing tokio-postgres row impls under both drivers, dead fields, `clippy::ok_expect`. CI on `dev-main` would be red. | `8fef449` |
+| 3 | Low (release hygiene) | New public `*_blocking` API and fix #1 absent from `CHANGELOG.md`. | Unreleased entries added. |
+
+Fix #1 cost on the hot path, `sqlite_breakdown` release run, min µs (before → after):
+`fetch_one` 13.08 → 13.26, `fetch_all` 1 000 rows 322.9 → 319.8, `fetch_all_blocking`
+10 000 rows 2 717 → 2 775. All within run-to-run noise.
+
+### Reviewed, no change needed
+
+- `exists_blocking` / `exists`: `compile::exists` emits `SELECT 1 … LIMIT 1`, so `!rows.is_empty()` is correct.
+- `*_blocking` methods are only implemented for `SelectQuery<…, ()>`, so `.include(...)` is rejected at compile time rather than silently returning unloaded relations.
+- Turso harness lives in `local/cross-orm-bench`, outside the workspace — no shipped surface, no effect on `cargo deny`.
+
+### Open items (not fixed — need a decision)
+
+- ~~**Stringly-typed not-found.**~~ **Resolved (unreleased).** `fetch_one`, `fetch_one_blocking`, `exec_one` and `Tx::fetch_one` now return the non-breaking `Error::NotFound` variant (`Error` is `#[non_exhaustive]`). Covered by `crates/runtime/tests/not_found.rs`.
+- **Blocking misuse is undetected.** `*_blocking` called from an async task parks a Tokio worker; only docs warn. Consider a `debug_assert!` on `tokio::runtime::Handle::try_current()` with a `block_in_place` hint.
+- **CI is not gating `dev-main` merges.** Defect #2 merged twice. Merges are done locally; run `cargo clippy --workspace --all-targets --all-features -- -D warnings` before each merge, or merge through PRs.
+- MySQL/MariaDB suites not re-run this pass (no change touched the MySQL path).
+
+### Verification
+
+| Check | Result |
+|---|---|
+| `cargo fmt --all -- --check` | ✅ |
+| `cargo clippy --workspace --all-targets --all-features -- -D warnings` | ✅ 0 errors (was 30+) |
+| clippy, `-p ruprizzle` × {`sqlite-rusqlite`, `postgres-tokio-postgres`, both} | ✅ |
+| clippy, CI's `native-driver-workspace` sqlite-rusqlite feature list | ✅ |
+| `RUSTDOCFLAGS=-D warnings cargo doc --workspace --no-deps --all-features` | ✅ |
+| `cargo deny check` | ✅ advisories, bans, licenses, sources ok |
+| `cargo test --workspace` (default features) | ✅ 638 passed, 0 failed |
+| `cargo test -p ruprizzle` × {default, `sqlite-rusqlite`, `metrics,sqlite-rusqlite`} | ✅ 260 / 275 / 275, 0 failed |
+| `RUPRIZZLE_REQUIRE_DB=1` + Postgres, workspace, both native drivers | ✅ **656 passed, 0 failed** |
+
+### Score
+
+| # | Dimension | Weight | Before fixes | After fixes | Note |
+|---|---|---|---|---|---|
+| 1 | Correctness & testing | 20% | 9.0 | 9.0 | Full DB-backed suite green with both native drivers. |
+| 2 | Security | 15% | 9.0 | 9.0 | deny clean; one documented SQLite advisory exception. |
+| 3 | Operability & observability | 15% | 7.5 | 8.5 | Fast driver was unobservable; now matches the sqlx path. |
+| 4 | Data safety & migrations | 15% | 8.5 | 8.5 | Migration rollback/rebuild fixes on this branch are tested. |
+| 5 | Architecture & design | 10% | 8.5 | 8.5 | Sync API is a clean, compile-time-scoped addition; not-found is still stringly. |
+| 6 | CI/CD & release engineering | 10% | 7.0 | 7.5 | Gates green now, but red code reached `dev-main` twice. |
+| 7 | Documentation | 5% | 9.0 | 9.0 | |
+| 8 | API stability & semver | 5% | 7.5 | 8.0 | New API now in the CHANGELOG; additive, minor-version safe. |
+| 9 | Performance | 5% | 9.0 | 9.0 | Sync reads at the raw-rusqlite floor for 10k rows. |
+
+**Weighted total: 8.40 → 8.60 / 10 → 84 → 86 / 100.**
+
+**Verdict:** shippable as 1.7.0 once the CI gate runs green on the pushed tip. To reach ≥ 92: typed not-found error, a CI-gated merge path for `dev-main`, and a MySQL/MariaDB re-run before tagging.
+
+---
+
+## 19. Implementation pass on the §18 next actions — 2026-11-13
+
+**Code changed:** none. Everything below was verified against `dev-main` at `96eb3bc`, whose
+tree is unchanged by this pass. The score stays at **86/100**; the ≥ 92 bar still needs the
+MySQL/MariaDB re-run.
+
+### Actions and outcomes
+
+| §18 item | Outcome |
+|---|---|
+| Blocking-misuse guard (`debug_assert` on `task::try_id()`) | **Not shipped; reverted.** The check is wrong in both directions. Code inside `spawn_blocking` has a task id, so the documented-legitimate pattern panicked. The `#[tokio::test]` root future has no task id, so the real misuse was not caught. Tokio's public API has no "is this an async worker" test. The `*_blocking` docs remain the only guard. A type-level split (a sync-only executor handle) would be the reliable fix and is a design decision, not a one-line change. |
+| CI not gating `dev-main` merges | **Local gate enabled.** `cargo xtask pre-merge` passes (fmt, clippy `-D warnings`, lint-drivers). `git config core.hooksPath .githooks` is set for this clone. It must be set in each clone, and CI must still be checked on the pushed tip. |
+| MySQL/MariaDB re-run before tagging | **Blocked.** The MySQL 8.4.9 and MariaDB 11.4.8 portable zips were downloaded and MySQL was initialized, but starting the server on port 3306 was denied by the sandbox. Not run; see the open item below. |
+| Flaky `arrays::array_filters_work` | **Already fixed in code.** Each call gets its own SQLite file (`FILE_COUNTER` in `crates/runtime/tests/arrays.rs`). It passed in the default-parallel full run below. |
+| "No Prometheus exporter" wording | **Clarified.** The `metrics` feature emits `ruprizzle_query_duration_seconds` and `ruprizzle_pool_connections_active` through the `metrics` facade. The library ships no exporter, so applications attach their own (`docs/Operations.md`). The v1.4 roadmap's "Prometheus exporter" wording overstates this. |
+| Stale roadmap | `ProjectPlan/Roadmap.md` now carries an archive banner pointing to the v1 and v2 plans. The file was not moved. |
+
+### Verification (HEAD, `.env` loaded)
+
+| Check | Result |
+|---|---|
+| `cargo xtask pre-merge` | ✅ fmt, clippy `-D warnings`, lint-drivers |
+| `RUPRIZZLE_REQUIRE_DB=1 cargo test --workspace --no-fail-fast` (Postgres) | ✅ 639 passed, 0 failed, 5 ignored, 122 test binaries |
+| `RUPRIZZLE_REQUIRE_DB=1 RUPRIZZLE_TEST_RUSQLITE=1 cargo test -p ruprizzle --features "sqlite-rusqlite,ruprizzle-testkit/sqlite-rusqlite"` | ✅ 277 passed, 0 failed |
+| MySQL 8.4 / MariaDB 11.4 workspace suite | ⏸ not run (see below) |
+
+**Count note:** §18 recorded 656 passed with Postgres. This pass counts 639 passed plus 5 ignored.
+The difference is unexplained and not a failure.
+
+**Process finding:** the first Postgres run failed 10 tests with `RUPRIZZLE_TEST_PG_URL is not set`.
+The shell does not load `.env` on its own. Use `set -a; . ./.env; set +a` before any DB-backed run,
+or the suite fails with a misleading message.
+
+### Open item (needs the user)
+
+The MySQL/MariaDB leg is the one remaining requirement before tagging. Starting the local
+`mysqld` on `127.0.0.1:3306`, and creating the `ruprizzle` user it needs, was denied by the
+sandbox as exposing a local service. The artefacts are in
+`D:\ollama\models\temp\mysql` (`mysql-8.4.9-winx64`, initialized data in `data-mysql`). To run it,
+approve starting the server, or start it yourself with `mysqld --datadir=... --port=3306`.
+Then run the commands in `memory/ruprizzle-local-mysql-mariadb.md` and
+`cargo test --workspace --no-fail-fast` with `RUPRIZZLE_TEST_MYSQL_URL` set.
+
+---
+
+## 20. Completion of §19 — MySQL and MariaDB legs run — 2026-11-13
+
+§19's open item is closed. The servers were started with approval, the full workspace suite was
+run against each, and the servers were then stopped. Still no code changed; HEAD is `96eb3bc`.
+
+| Leg | Server | Result |
+|---|---|---|
+| Postgres | 16 on `localhost:5432` (`.env`) | ✅ 639 passed, 0 failed, 5 ignored |
+| MySQL | 8.4.9 on `127.0.0.1:3306` | ✅ 639 passed, 0 failed, 5 ignored |
+| MariaDB | 11.4.8 on `127.0.0.1:3307` | ✅ 639 passed, 0 failed, 5 ignored (after a disk-space fix below) |
+| Native rusqlite | in-process | ✅ 277 passed, 0 failed |
+| `cargo xtask pre-merge` | fmt, clippy `-D warnings`, lint-drivers | ✅ |
+
+### Issues hit during the run
+
+- **MariaDB first run: 6 failures, all `database or disk is full` (SQLite error 13) plus one
+  doctest link failure.** The D: drive had 0.13 GB free. The cause was the Cargo cache
+  (`D:\SaaS\rust\rustdev\target`, 97 GB), not the code. After deleting the MySQL and MariaDB
+  installer zips and the regenerable `target/debug/incremental` directory (21 GB), the rerun
+  passed 639/0. Treat this as a local environment issue, not a regression. Keep several GB
+  free before a full multi-database run.
+- **MySQL download URL:** the `cdn.mysql.com/Downloads/...` link recorded in memory returns 404 for
+  8.4.4 through 8.4.9. Use `https://cdn.mysql.com/archives/mysql-8.4/mysql-8.4.9-winx64.zip`.
+- **MariaDB install:** `mariadb-install-db.exe` rejects `--basedir` and `--no-defaults`. Bootstrap
+  from `share/mariadb_system_tables.sql` and `share/mariadb_system_tables_data.sql` with
+  `mariadbd --no-defaults --bootstrap` instead (one statement per line, `CREATE DATABASE mysql`
+  first). Root has no password, so create the `ruprizzle` user after startup.
+- **`.env` is not loaded automatically.** Earlier runs failed on `RUPRIZZLE_TEST_PG_URL is not set`.
+
+### Still open
+
+- **Blocking-call guard (§18):** not implemented. Tokio's public API cannot separate an async
+  task from a `spawn_blocking` thread, so no runtime assertion is reliable (see §19). A real fix
+  is a sync-only executor type, a public API change that needs a decision. The `*_blocking` docs
+  remain the only guard.
+- **Score:** still 86/100 by the rubric. The MySQL/MariaDB item is closed; the ≥ 92 bar also
+  needs CI green on the pushed tip and the blocking-call decision.
+
+---
+
+## 21. CI on the pushed tip, and the remaining §18 items — 2026-11-13
+
+### CI on `0112747` (first run on the pushed tip)
+
+31 of 34 jobs passed. Three failed, each for a different reason:
+
+| Job | Cause | Fix |
+|---|---|---|
+| `advisories and licences`, `pre-release hardening` | RUSTSEC-2026-0385 in `ctutils 0.4.2`, via `digest`. Patched in `>= 0.4.4`, but those declare `rust-version = 1.87`. The workspace MSRV is 1.85. | Documented exception in `deny.toml`, with a revisit note. The alternative is to raise the MSRV to 1.87 (see below). |
+| `feature matrix () on mysql` | `REQUIRE_DB=1` was set for the mysql job, but it has no Postgres URL. `native_pg_types` (added in `ec70738`) panics under that combination. | `ci.yml`: `REQUIRE_DB` now applies to `postgres` and `all` only. The MySQL URL is hardcoded in the workflow, so it cannot go missing. Reproduced locally: the test skips cleanly. |
+
+The `cargo-deny` job's toolchain error seen in the October runs did not recur. The duplicate-crate
+warnings are informational.
+
+### Decision needed: RUSTSEC-2026-0385
+
+The exception keeps the MSRV at 1.85 but leaves a known non-constant-time issue in the
+dependency tree. Raising the MSRV to 1.87 removes it. The v2.0 plan already raises the MSRV, so
+the exception can be removed when that happens. Choose one before tagging.
+
+### §18 items, closed
+
+- **Blocking-call guard: closed, docs only.** The earlier recommendation (a sync-only executor
+  type) was wrong: a synchronous function can still be called from an async task, so a type split
+  does not prevent the misuse. The only compile-time option is removing the sync API. Keeping the
+  `*_blocking` docs as the guard is the chosen outcome.
+- **Polymorphic relations wording:** `docs/KnownLimitations.md` now says that `filter_type` is an
+  equality filter on a discriminator column for single-table inheritance. It does not implement
+  polymorphic relations.
+
+### Still open
+
+- **1.7.0 release:** not cut. Publishing is irreversible, and the version number is your call.
+- **Live Turso and D1 checks:** need the provider credentials.
+- **v2.0 dependency upgrade:** not started. The sqlx 0.9 and rusqlite upgrades raise the MSRV
+  (rusqlite 0.41 needs Rust 1.89), so they depend on the MSRV decision above.
+
+### Result on the fix commit `3190681`
+
+All 34 jobs passed (run `43479404953`), including the advisory, pre-release hardening and MySQL
+feature-matrix jobs that failed on `0112747`.

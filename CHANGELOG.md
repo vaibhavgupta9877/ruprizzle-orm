@@ -4,6 +4,112 @@ All notable changes to this project are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+## [1.8.0] - 2026-12-10
+
+### Added
+
+- Field-level `@omit` attribute in `schema.ruprizzle` with `#[serde(skip_serializing)]`,
+  default `NULL AS <col>` projection omission, and `SelectQuery::include_omitted()`.
+- `SelectQuery::cross_join`, `SelectQuery::cross_join_aliased`, and
+  `SelectQuery::left_join_lateral` (PostgreSQL and MySQL 8+; explicit capability error
+  on SQLite).
+- TypedSQL code generation (`sql/*.sql` next to `schema.ruprizzle`) with `-- @param` /
+  `-- @returns` annotations, `:name` placeholder rewriting, and generated `sql` module.
+- `ruprizzle mcp` stdio Model Context Protocol (JSON-RPC 2.0) server exposing
+  `schema_inspect`, `check_manifest`, and read-only `explain_sql` tools.
+- `RoutedPool::replica()` explicit read-replica pool accessor alias.
+- `ruprizzle.toml` project configuration (`schema`, `migrations`, `sql_dir`, `seed`) and
+  `ruprizzle bootstrap` one-shot project setup command.
+- Ruprizzle Studio CSV and JSON table export endpoint (`/studio/models/{model}/export`).
+- `view` and `materialized_view` blocks in `schema.ruprizzle` generating read-only
+  models (plus `refresh()` on materialized views) and skipped by table-diff/drift checks.
+
+## [1.7.1] - 2026-12-09
+
+### Security
+
+- Updated `url` to 2.5.9 (fixes `Url::origin()` stack overflow on nested `blob:` URLs)
+  and `serde_json` to 1.0.157 (`RUSTSEC-2026-0649`).
+- Documented `RUSTSEC-2026-0543` (`chrono` marked unmaintained; no patched release
+  available and `sqlx` 0.8 requires `chrono`) in `deny.toml`, deferred to `2.0.0`
+  alongside `sqlx` 0.9.
+
+### Fixed
+
+- Strip Prisma/`sqlx`-style `?schema=<name>` query parameters in the native
+  `tokio-postgres` URL parser (`strip_driver_param`) so `driver=tokio-postgres`
+  connects cleanly with URLs carrying `?schema=...`.
+
+## [1.7.0] - 2026-11-13
+
+### Added
+
+- `RawFragment::try_new`, which returns an error instead of panicking when the
+  number of literal parts does not match the number of binds. `RawFragment::new`
+  keeps its behaviour and now documents its panic.
+- Synchronous reads for the native rusqlite backend (`sqlite-rusqlite`):
+  `SelectQuery::fetch_all_blocking`, `fetch_optional_blocking`,
+  `fetch_one_blocking`, `count_blocking` and `exists_blocking` run the statement
+  on the calling thread with no `spawn_blocking` hop. They error on any other
+  backend, do not support `.include(...)`, and block the calling thread.
+
+### Security
+
+- Updated `rustls` to 0.23.46 (RUSTSEC-2026-0346 and RUSTSEC-2026-0347),
+  `rustls-webpki` to 0.103.16 (RUSTSEC-2026-0382) and `webpki-roots` to 1.0.12
+  (RUSTSEC-2026-0381). These reach users through the Turso and D1 adapters.
+- Accepted RUSTSEC-2026-0459 (bundled SQLite before 3.54.0) as a documented
+  exception in `deny.toml`. The patched release needs the sqlx 0.9 upgrade, which
+  is planned for 2.0.0. See `SECURITY.md`.
+- Accepted RUSTSEC-2026-0385 (`ctutils` 0.4.2, non-constant-time mask generation,
+  reached through `digest`) as a documented exception in `deny.toml`. The patched
+  `ctutils` 0.4.4 and later declare Rust 1.87, above the workspace MSRV of 1.85. The
+  exception is removed when the MSRV is raised.
+
+### Changed
+
+- The `criterion` dev-dependency is pinned to 0.7 so the workspace stays on the
+  declared MSRV of Rust 1.85. Criterion 0.8 requires Rust 1.86. This affects only
+  benchmarks.
+- Removed stale `cargo deny` allowances for licences that no crate in the graph uses.
+- `fetch_one`, `fetch_one_blocking`, `exec_one`, and `Tx::fetch_one` return the new
+  `Error::NotFound` (kind `not_found`) when no row matches, instead of
+  `Error::Message`. Match on the variant rather than the message text. The
+  message is unchanged.
+
+### Fixed
+
+- Reads on the native rusqlite backend are observed again. Its direct-decode
+  fast path skipped the executor's observer, so `SELECT`, `count` and `exists`
+  on `driver=rusqlite` emitted no `db.query` span, no query metrics and no
+  slow-query warning. The async path now also carries the caller's tracing
+  span onto the blocking thread.
+- Preserve referencing rows during SQLite table rebuilds. Migration and reset
+  transactions disable foreign-key enforcement before `BEGIN`, check references
+  before commit, and restore enforcement before returning connections to the pool.
+- Roll back migration statements and their tracking update together on SQLite
+  and PostgreSQL. SQLite down migrations retain one connection for their pragmas
+  and rebuild statements. MySQL DDL still follows server implicit-commit rules.
+- Preserve UTF-8, quoted text and comments when renumbering PostgreSQL bind
+  parameters in CTEs, set operations and subqueries.
+- Update cache entries and tag indexes atomically; replacement removes old tags,
+  expiration pruning respects refreshed entries, and zero capacity stores nothing.
+- Render valid offset-only pagination on SQLite and MySQL for SELECT, JOIN and
+  aggregate queries.
+- Preserve quoted identifiers, doubled quote escapes and nested block comments
+  when splitting migration SQL into statements.
+- Clarify manual query caching and deprecated no-op cache methods, and correct
+  the shared Cargo target directory instructions.
+- The `driver=` URL parameter is validated the same way whether or not the
+  matching Cargo feature is enabled. An unknown value such as `driver=rusqlit`
+  is now an error listing the accepted value, instead of falling through to
+  sqlx. Requesting `driver=rusqlite` without the `sqlite-rusqlite` feature names
+  the feature to enable.
+- `rusqlite` pool metrics report the last known idle count while the pool lock
+  is held, instead of reading as a fully busy pool.
+
 ## [1.6.0] - 2026-10-03
 
 ### Added
@@ -58,7 +164,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   the `1.5.1` baseline; additive API on the `1.6` line (such as
   `HierarchyQuery::with_deleted`) is still printed but no longer fails the job.
 
-## [1.5.2] - 2026-09-30
+## [1.5.2] - 2026-09-30 — merged to main, NOT published
 
 ### Changed
 
@@ -775,7 +881,8 @@ Initial alpha release of **ruprizzle-orm**: a schema-first ORM for Rust. Write a
 
 See `docs/KnownLimitations.md` for the full list.
 
-[Unreleased]: https://github.com/vaibhavgupta9877/ruprizzle-orm/compare/v1.6.0...HEAD
+[Unreleased]: https://github.com/vaibhavgupta9877/ruprizzle-orm/compare/v1.7.0...HEAD
+[1.7.0]: https://github.com/vaibhavgupta9877/ruprizzle-orm/compare/v1.6.0...v1.7.0
 [1.6.0]: https://github.com/vaibhavgupta9877/ruprizzle-orm/compare/v1.5.2...v1.6.0
 [1.5.2]: https://github.com/vaibhavgupta9877/ruprizzle-orm/compare/v1.5.1...v1.5.2
 [1.5.1]: https://github.com/vaibhavgupta9877/ruprizzle-orm/compare/v1.5.0...v1.5.1

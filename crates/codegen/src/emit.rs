@@ -14,11 +14,36 @@ use ruprizzle_parser::naming;
 /// Returns a map from file path (relative to the output directory) to file
 /// contents. The caller is responsible for atomic, idempotent disk writes.
 pub fn generate_all(schema: &Schema) -> BTreeMap<String, String> {
+    generate_all_inner(schema, false)
+}
+
+/// Generate all source files for a schema plus TypedSQL queries from `sql_files`.
+///
+/// When `sql_files` is non-empty, emits `sql.rs` and exposes `pub mod sql;` in
+/// `mod.rs`.
+///
+/// # Errors
+///
+/// Returns an error if any TypedSQL file has invalid annotations or types.
+pub fn generate_all_with_sql(
+    schema: &Schema,
+    sql_files: &[crate::typed_sql::TypedSqlFile],
+) -> Result<BTreeMap<String, String>, String> {
+    if sql_files.is_empty() {
+        return Ok(generate_all(schema));
+    }
+    let mut files = generate_all_inner(schema, true);
+    let sql_src = crate::typed_sql::generate_typed_sql_mod(sql_files)?;
+    files.insert("sql.rs".to_owned(), sql_src);
+    Ok(files)
+}
+
+fn generate_all_inner(schema: &Schema, has_sql: bool) -> BTreeMap<String, String> {
     let mut files = BTreeMap::new();
 
     files.insert("_generated.rs".to_owned(), generated_rs(schema));
     files.insert("enums.rs".to_owned(), enums_rs(schema));
-    files.insert("mod.rs".to_owned(), mod_rs(schema));
+    files.insert("mod.rs".to_owned(), mod_rs_inner(schema, has_sql));
 
     for model in schema.models.values() {
         let path = format!("{}.rs", safe_module_name(model.name.as_str()));
@@ -198,8 +223,8 @@ fn emit_enum(e: &EnumDef, is_postgres: bool) -> TokenStream {
     }
 }
 
-fn mod_rs(schema: &Schema) -> String {
-    let mods: Vec<_> = schema
+fn mod_rs_inner(schema: &Schema, has_sql: bool) -> String {
+    let mut mods: Vec<_> = schema
         .models
         .values()
         .map(|m| {
@@ -207,6 +232,9 @@ fn mod_rs(schema: &Schema) -> String {
             quote! { pub mod #module; }
         })
         .collect();
+    if has_sql {
+        mods.push(quote! { pub mod sql; });
+    }
 
     let uses: Vec<_> = schema
         .models
@@ -219,10 +247,18 @@ fn mod_rs(schema: &Schema) -> String {
             let aggregate = format_ident!("{}Aggregate", m.name.as_str());
             let aggregate_input = format_ident!("{}AggregateInput", m.name.as_str());
             let repo = format_ident!("{}Repo", m.name.as_str());
-            quote! {
-                pub use self::#module::{
-                    #aggregate, #aggregate_input, #insert, #model, #repo, #update,
-                };
+            if m.is_view() {
+                quote! {
+                    pub use self::#module::{
+                        #aggregate, #aggregate_input, #model, #repo,
+                    };
+                }
+            } else {
+                quote! {
+                    pub use self::#module::{
+                        #aggregate, #aggregate_input, #insert, #model, #repo, #update,
+                    };
+                }
             }
         })
         .collect();
@@ -253,7 +289,11 @@ fn mod_rs(schema: &Schema) -> String {
             let aggregate_input = format_ident!("{}AggregateInput", m.name.as_str());
             let repo = format_ident!("{}Repo", m.name.as_str());
             let module = format_ident!("{}", safe_module_name(m.name.as_str()));
-            quote! { #model, #insert, #update, #aggregate, #aggregate_input, #repo, #module, }
+            if m.is_view() {
+                quote! { #model, #aggregate, #aggregate_input, #repo, #module, }
+            } else {
+                quote! { #model, #insert, #update, #aggregate, #aggregate_input, #repo, #module, }
+            }
         })
         .collect();
 
@@ -617,6 +657,87 @@ fn model_rs(schema: &Schema, model: &Model) -> String {
         None => quote! { None },
     };
 
+    let omitted_columns: Vec<&str> = model
+        .fields
+        .values()
+        .filter(|f| f.has_column() && f.attrs.is_omitted)
+        .map(|f| f.column.as_str())
+        .collect();
+    let omitted_columns_tokens = if omitted_columns.is_empty() {
+        quote! {}
+    } else {
+        quote! { const OMITTED_COLUMNS: &'static [&'static str] = &[ #( #omitted_columns ),* ]; }
+    };
+
+    let mutation_structs_tokens = if model.is_view() {
+        quote! {}
+    } else {
+        quote! {
+            /// Insert shape: required fields are required, defaulted/optional fields
+            /// are `Option` so the database can fill them in.
+            #[derive(Debug, Clone, Serialize, Deserialize)]
+            #[serde(crate = "::ruprizzle::serde")]
+            pub struct #insert_name {
+                #( #insert_fields )*
+            }
+
+            /// Update shape: every field is `Option` to support explicit nulls.
+            #[derive(Debug, Clone, Default, Serialize, Deserialize)]
+            #[serde(crate = "::ruprizzle::serde")]
+            pub struct #update_name {
+                #( #update_fields )*
+            }
+        }
+    };
+
+    let mutation_repo_tokens = if matches!(model.kind, ruprizzle_core::ir::ModelKind::Table) {
+        quote! {
+            /// Start an `insert` query.
+            pub fn create(&self, _data: #insert_name) -> ::ruprizzle::InsertQuery<'a, #model_name> {
+                let mut insert = ::ruprizzle::InsertQuery::new(self.db.raw_pool());
+                #( #insert_sets )*
+                insert
+            }
+
+            /// Start a multi-row `insert` query.
+            pub fn create_many(
+                &self,
+                _data: Vec<#insert_name>,
+            ) -> ::ruprizzle::InsertManyQuery<'a, #model_name> {
+                let mut q = ::ruprizzle::InsertManyQuery::new(self.db.raw_pool());
+                for _row in _data {
+                    q = q.row([ #( #insert_many_fields )* ]);
+                }
+                q
+            }
+
+            /// Start an `update` query.
+            pub fn update(&self) -> ::ruprizzle::UpdateQuery<'a, #model_name> {
+                ::ruprizzle::UpdateQuery::new(self.db.raw_pool())
+            }
+
+            /// Start a `delete` query.
+            pub fn delete(&self) -> ::ruprizzle::DeleteQuery<'a, #model_name> {
+                ::ruprizzle::DeleteQuery::new(self.db.raw_pool())
+            }
+        }
+    } else if matches!(model.kind, ruprizzle_core::ir::ModelKind::MaterializedView) {
+        let refresh_sql = format!("REFRESH MATERIALIZED VIEW \"{table}\"");
+        quote! {
+            /// Refreshes this materialized view (`REFRESH MATERIALIZED VIEW`).
+            pub async fn refresh(&self) -> Result<u64, ::ruprizzle::Error> {
+                ::ruprizzle::Executor::execute_raw(
+                    self.db.raw_pool(),
+                    ::std::borrow::Cow::Borrowed(#refresh_sql),
+                    ::std::vec::Vec::new(),
+                )
+                .await
+            }
+        }
+    } else {
+        quote! {}
+    };
+
     let header = header();
     let tokens = quote! {
         #header
@@ -747,20 +868,7 @@ fn model_rs(schema: &Schema, model: &Model) -> String {
             }
         }
 
-        /// Insert shape: required fields are required, defaulted/optional fields
-        /// are `Option` so the database can fill them in.
-        #[derive(Debug, Clone, Serialize, Deserialize)]
-        #[serde(crate = "::ruprizzle::serde")]
-        pub struct #insert_name {
-            #( #insert_fields )*
-        }
-
-        /// Update shape: every field is `Option` to support explicit nulls.
-        #[derive(Debug, Clone, Default, Serialize, Deserialize)]
-        #[serde(crate = "::ruprizzle::serde")]
-        pub struct #update_name {
-            #( #update_fields )*
-        }
+        #mutation_structs_tokens
 
         #aggregate_tokens
 
@@ -770,6 +878,7 @@ fn model_rs(schema: &Schema, model: &Model) -> String {
             const COLUMNS: &'static [&'static str] = &[ #( #columns ),* ];
             const DELETED_AT_COLUMN: Option<&'static str> = #deleted_at_tokens;
             const UPDATED_AT_COLUMN: Option<&'static str> = #updated_at_tokens;
+            #omitted_columns_tokens
         }
 
         impl #model_name {
@@ -820,34 +929,7 @@ fn model_rs(schema: &Schema, model: &Model) -> String {
                 ::ruprizzle::SelectQuery::new(self.db.raw_pool())
             }
 
-            /// Start an `insert` query.
-            pub fn create(&self, _data: #insert_name) -> ::ruprizzle::InsertQuery<'a, #model_name> {
-                let mut insert = ::ruprizzle::InsertQuery::new(self.db.raw_pool());
-                #( #insert_sets )*
-                insert
-            }
-
-            /// Start a multi-row `insert` query.
-            pub fn create_many(
-                &self,
-                _data: Vec<#insert_name>,
-            ) -> ::ruprizzle::InsertManyQuery<'a, #model_name> {
-                let mut q = ::ruprizzle::InsertManyQuery::new(self.db.raw_pool());
-                for _row in _data {
-                    q = q.row([ #( #insert_many_fields )* ]);
-                }
-                q
-            }
-
-            /// Start an `update` query.
-            pub fn update(&self) -> ::ruprizzle::UpdateQuery<'a, #model_name> {
-                ::ruprizzle::UpdateQuery::new(self.db.raw_pool())
-            }
-
-            /// Start a `delete` query.
-            pub fn delete(&self) -> ::ruprizzle::DeleteQuery<'a, #model_name> {
-                ::ruprizzle::DeleteQuery::new(self.db.raw_pool())
-            }
+            #mutation_repo_tokens
 
             #tree_repo_tokens
         }
@@ -864,6 +946,14 @@ fn emit_entity_field(schema: &Schema, owner: &str, field: &Field) -> TokenStream
         return quote! {
             #doc
             #[serde(skip_serializing_if = "::ruprizzle::Related::is_absent", default)]
+            pub #name: #ty,
+        };
+    }
+
+    if field.attrs.is_omitted {
+        return quote! {
+            #doc
+            #[serde(skip_serializing, default)]
             pub #name: #ty,
         };
     }
@@ -889,7 +979,7 @@ fn emit_from_row_field(
         return quote! { #name: ::ruprizzle::Related::default(), };
     }
 
-    let optional = field.optional;
+    let optional = field.optional || field.attrs.is_omitted;
     let _inner = rust_type_tokens(schema, owner, field, false, true);
 
     let expr = match &field.kind {
@@ -1012,6 +1102,9 @@ fn emit_from_row_field(
         }
     };
 
+    if field.attrs.is_omitted && !field.optional {
+        return quote! { #name: (#expr).unwrap_or_default(), };
+    }
     quote! { #name: #expr, }
 }
 
@@ -1028,15 +1121,16 @@ fn emit_from_rusqlite_row_field(
     }
 
     let idx = syn::Index::from(idx.unwrap_or(0));
-    let ty = rust_type_tokens(schema, owner, field, field.optional, false);
+    let optional = field.optional || field.attrs.is_omitted;
+    let ty = rust_type_tokens(schema, owner, field, optional, false);
     let inner_ty = rust_type_tokens(schema, owner, field, false, false);
 
     let expr = match &field.kind {
         ruprizzle_core::ir::FieldKind::Scalar(st) => {
-            scalar_rusqlite_expr(*st, &idx, &ty, &inner_ty, field.optional)
+            scalar_rusqlite_expr(*st, &idx, &ty, &inner_ty, optional)
         }
         ruprizzle_core::ir::FieldKind::Enum(_) => {
-            if field.optional {
+            if optional {
                 quote! { ::ruprizzle::rusqlite::parse_opt::<#inner_ty>(row, #idx)? }
             } else {
                 quote! { ::ruprizzle::rusqlite::parse::<#inner_ty>(row, #idx)? }
@@ -1046,7 +1140,7 @@ fn emit_from_rusqlite_row_field(
             quote! { ::ruprizzle::rusqlite::get::<_, #ty>(row, #idx)? }
         }
         _ => {
-            if field.optional {
+            if optional {
                 quote! { ::ruprizzle::rusqlite::get_text_opt(row, #idx)? }
             } else {
                 quote! { ::ruprizzle::rusqlite::get_text(row, #idx)? }
@@ -1054,6 +1148,9 @@ fn emit_from_rusqlite_row_field(
         }
     };
 
+    if field.attrs.is_omitted && !field.optional {
+        return quote! { #name: (#expr).unwrap_or_default(), };
+    }
     quote! { #name: #expr, }
 }
 
@@ -1070,9 +1167,14 @@ fn emit_from_owned_row_field(
     }
 
     let idx = syn::Index::from(idx.unwrap_or(0));
-    let ty = rust_type_tokens(schema, owner, field, field.optional, false);
+    let optional = field.optional || field.attrs.is_omitted;
+    let ty = rust_type_tokens(schema, owner, field, optional, false);
 
-    quote! { #name: ::ruprizzle::rusqlite::Row::get::<#ty>(row, #idx)?, }
+    let expr = quote! { ::ruprizzle::rusqlite::Row::get::<#ty>(row, #idx)? };
+    if field.attrs.is_omitted && !field.optional {
+        return quote! { #name: (#expr).unwrap_or_default(), };
+    }
+    quote! { #name: #expr, }
 }
 
 fn scalar_rusqlite_expr(
@@ -1179,16 +1281,24 @@ fn emit_from_tokio_postgres_row_field(
     }
 
     let idx = syn::Index::from(idx.unwrap_or(0));
+    let optional = field.optional || field.attrs.is_omitted;
     let ty = rust_type_tokens(schema, owner, field, false, false);
+
+    let unwrap_omitted = field.attrs.is_omitted && !field.optional;
 
     match &field.kind {
         ruprizzle_core::ir::FieldKind::Enum(_) => {
-            if field.optional {
-                quote! {
-                    #name: row.try_get::<usize, Option<String>>(#idx)
+            if optional {
+                let expr = quote! {
+                    row.try_get::<usize, Option<String>>(#idx)
                         .map_err(::ruprizzle::Error::TokioPostgres)?
                         .map(|s| s.parse::<#ty>().map_err(|e| ::ruprizzle::Error::Message(format!("cannot parse enum: {e}"))))
-                        .transpose()?,
+                        .transpose()?
+                };
+                if unwrap_omitted {
+                    quote! { #name: (#expr).unwrap_or_default(), }
+                } else {
+                    quote! { #name: #expr, }
                 }
             } else {
                 quote! {
@@ -1215,8 +1325,13 @@ fn emit_from_tokio_postgres_row_field(
             }
         },
         _ => {
-            if field.optional {
-                quote! { #name: row.try_get::<usize, Option<#ty>>(#idx).map_err(::ruprizzle::Error::TokioPostgres)?, }
+            if optional {
+                let expr = quote! { row.try_get::<usize, Option<#ty>>(#idx).map_err(::ruprizzle::Error::TokioPostgres)? };
+                if unwrap_omitted {
+                    quote! { #name: (#expr).unwrap_or_default(), }
+                } else {
+                    quote! { #name: #expr, }
+                }
             } else {
                 quote! { #name: row.try_get::<usize, #ty>(#idx).map_err(::ruprizzle::Error::TokioPostgres)?, }
             }

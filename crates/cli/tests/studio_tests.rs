@@ -1303,3 +1303,18 @@ async fn read_only_mode_holds_against_mysql_write_forms() {
     db_exec(&pool, format!("DROP TABLE IF EXISTS {t}_copy")).await;
     db_exec(&pool, format!("DROP TABLE {t}")).await;
 }
+
+#[tokio::test]
+async fn export_table_returns_csv_and_json() {
+    let dir = tempfile::tempdir().unwrap();
+    let pool = seeded_pool(dir.path()).await;
+    let app = read_only_app(pool);
+
+    let csv_body = get_body(app.clone(), "/studio/models/User/export?format=csv").await;
+    assert!(csv_body.starts_with("id,email,name\n"), "{csv_body}");
+    assert!(csv_body.contains("alice@example.com"), "{csv_body}");
+
+    let json_body = get_body(app, "/studio/models/User/export?format=json").await;
+    let parsed: serde_json::Value = serde_json::from_str(&json_body).expect("valid JSON");
+    assert_eq!(parsed.as_array().expect("array").len(), 2);
+}

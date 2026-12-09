@@ -9,5 +9,7 @@
 #![warn(missing_docs, clippy::all)]
 
 pub mod emit;
+pub mod typed_sql;
 
-pub use emit::generate_all;
+pub use emit::{generate_all, generate_all_with_sql};
+pub use typed_sql::{TypedSqlFile, generate_typed_sql_mod, parse_typed_sql};

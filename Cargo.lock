@@ -50,15 +50,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "alloca"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e5a7d05ea6aea7e9e64d25b9156ba2fee3fdd659e34e41063cd2fc7cd020d7f4"
-dependencies = [
- "cc",
-]
-
-[[package]]
 name = "allocator-api2"
 version = "0.2.21"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -693,11 +684,10 @@ dependencies = [
 
 [[package]]
 name = "criterion"
-version = "0.8.2"
+version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "950046b2aa2492f9a536f5f4f9a3de7b9e2476e575e05bd6c333371add4d98f3"
+checksum = "e1c047a62b0cc3e145fa84415a3191f628e980b194c2755aa12300a4e6cbd928"
 dependencies = [
- "alloca",
  "anes",
  "cast",
  "ciborium",
@@ -706,7 +696,6 @@ dependencies = [
  "itertools",
  "num-traits",
  "oorandom",
- "page_size",
  "plotters",
  "rayon",
  "regex",
@@ -718,9 +707,9 @@ dependencies = [
 
 [[package]]
 name = "criterion-plot"
-version = "0.8.2"
+version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d8d80a2f4f5b554395e47b5d8305bc3d27813bacb73493eb1001e8f76dae29ea"
+checksum = "9b1bcc0dc7dfae599d84ad0b1a55f80cde8af3725da8313b528da95ef783e338"
 dependencies = [
  "cast",
  "itertools",
@@ -1031,9 +1020,9 @@ checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -2081,16 +2070,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d211803b9b6b570f68772237e415a029d5a50c65d382910b879fb19d3271f94d"
 
 [[package]]
-name = "page_size"
-version = "0.6.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "30d5b2194ed13191c1999ae0704b7839fb18384fa22e49b57eeaa97d79ce40da"
-dependencies = [
- "libc",
- "winapi",
-]
-
-[[package]]
 name = "parking"
 version = "2.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2803,7 +2782,7 @@ dependencies = [
 
 [[package]]
 name = "ruprizzle"
-version = "1.6.0"
+version = "1.8.0"
 dependencies = [
  "bytes",
  "chrono",
@@ -2839,7 +2818,7 @@ dependencies = [
 
 [[package]]
 name = "ruprizzle-check"
-version = "1.6.0"
+version = "1.8.0"
 dependencies = [
  "ruprizzle-core",
  "ruprizzle-parser",
@@ -2850,7 +2829,7 @@ dependencies = [
 
 [[package]]
 name = "ruprizzle-cli"
-version = "1.6.0"
+version = "1.8.0"
 dependencies = [
  "askama",
  "axum",
@@ -2881,7 +2860,7 @@ dependencies = [
 
 [[package]]
 name = "ruprizzle-codegen"
-version = "1.6.0"
+version = "1.8.0"
 dependencies = [
  "criterion",
  "insta",
@@ -2896,7 +2875,7 @@ dependencies = [
 
 [[package]]
 name = "ruprizzle-core"
-version = "1.6.0"
+version = "1.8.0"
 dependencies = [
  "indexmap",
  "miette",
@@ -2908,7 +2887,7 @@ dependencies = [
 
 [[package]]
 name = "ruprizzle-d1"
-version = "1.6.0"
+version = "1.8.0"
 dependencies = [
  "futures-core",
  "futures-util",
@@ -2923,7 +2902,7 @@ dependencies = [
 
 [[package]]
 name = "ruprizzle-deep-tests"
-version = "1.6.0"
+version = "1.8.0"
 dependencies = [
  "futures-util",
  "proptest",
@@ -2939,7 +2918,7 @@ dependencies = [
 
 [[package]]
 name = "ruprizzle-dialect"
-version = "1.6.0"
+version = "1.8.0"
 dependencies = [
  "ruprizzle-core",
  "ruprizzle-parser",
@@ -2948,7 +2927,7 @@ dependencies = [
 
 [[package]]
 name = "ruprizzle-integration-tests"
-version = "1.6.0"
+version = "1.8.0"
 dependencies = [
  "futures-core",
  "futures-util",
@@ -2967,7 +2946,7 @@ dependencies = [
 
 [[package]]
 name = "ruprizzle-lsp"
-version = "1.6.0"
+version = "1.8.0"
 dependencies = [
  "miette",
  "ruprizzle-core",
@@ -2979,7 +2958,7 @@ dependencies = [
 
 [[package]]
 name = "ruprizzle-macros"
-version = "1.6.0"
+version = "1.8.0"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -2991,7 +2970,7 @@ dependencies = [
 
 [[package]]
 name = "ruprizzle-migrate"
-version = "1.6.0"
+version = "1.8.0"
 dependencies = [
  "chrono",
  "proptest",
@@ -3012,7 +2991,7 @@ dependencies = [
 
 [[package]]
 name = "ruprizzle-parser"
-version = "1.6.0"
+version = "1.8.0"
 dependencies = [
  "indexmap",
  "insta",
@@ -3024,7 +3003,7 @@ dependencies = [
 
 [[package]]
 name = "ruprizzle-testkit"
-version = "1.6.0"
+version = "1.8.0"
 dependencies = [
  "ruprizzle",
  "sqlx",
@@ -3036,7 +3015,7 @@ dependencies = [
 
 [[package]]
 name = "ruprizzle-turso"
-version = "1.6.0"
+version = "1.8.0"
 dependencies = [
  "base64",
  "futures-core",
@@ -3145,9 +3124,9 @@ dependencies = [
 
 [[package]]
 name = "rustls"
-version = "0.23.45"
+version = "0.23.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0d41d731c7d2f962d1ccc364cec258de3c0e93b38c2fb3ba97ac74513048d634"
+checksum = "48e13bd8c0e9365c43cfa5c9e8f9ad49d3c8444926c9aac819e0e4dc503c8fdf"
 dependencies = [
  "once_cell",
  "ring",
@@ -3169,9 +3148,9 @@ dependencies = [
 
 [[package]]
 name = "rustls-webpki"
-version = "0.103.15"
+version = "0.103.16"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f3c3cf1d8b1e7d4927e2d154c3fcb02979afb9939629c62cd9048d4f07b60ac2"
+checksum = "4443b1b6d39d7c663139942cc4558262562d2c84123bb6282ef177009ca8b281"
 dependencies = [
  "ring",
  "rustls-pki-types",
@@ -3255,9 +3234,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.151"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c841b55ecdae098c80dcae9cf767f6f8a0c2cdb3416bbef72181df4d0fe73f14"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -4258,9 +4237,9 @@ checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",
@@ -4450,9 +4429,9 @@ dependencies = [
 
 [[package]]
 name = "webpki-roots"
-version = "1.0.9"
+version = "1.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7dcd9d09a39985f5344844e66b0c530a33843579125f23e21e9f0f220850f22a"
+checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
 dependencies = [
  "rustls-pki-types",
 ]
@@ -4842,7 +4821,7 @@ dependencies = [
 
 [[package]]
 name = "xtask"
-version = "1.6.0"
+version = "1.8.0"
 dependencies = [
  "proc-macro2",
  "syn 2.0.119",

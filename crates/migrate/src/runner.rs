@@ -258,7 +258,7 @@ impl Migrator {
                 return Err(Error::DestructiveBlocked { id: m.id });
             }
 
-            let tx = Tx::begin(pool).await?;
+            let tx = Tx::begin_migration(pool).await?;
 
             if is_postgres {
                 tx.execute_raw(
@@ -331,6 +331,7 @@ impl Migrator {
             )
             .await?;
 
+            check_sqlite_foreign_keys(&tx).await?;
             tx.commit().await?;
             tracing::info!(
                 target: "ruprizzle::migrate",
@@ -376,34 +377,42 @@ impl Migrator {
                 dialect.placeholder(0)
             );
 
-            if pool.provider() == Provider::Mysql {
-                // A MySQL down migration for a foreign-key cycle is wrapped in
-                // `SET FOREIGN_KEY_CHECKS = 0/1`, which is session state. Sent
-                // through the pool, each statement may land on a different
-                // connection and the `DROP TABLE`s still see the checks enabled,
-                // so run the whole migration on one connection.
-                let tx = Tx::begin(pool).await?;
-                for stmt in statements {
-                    let sql = stmt.trim();
-                    if !sql.is_empty() && !sql.starts_with("-- ") {
-                        tx.execute_raw(Cow::Owned(sql.to_owned()), Vec::new())
-                            .await?;
-                    }
-                }
-                tx.execute_raw(Cow::Owned(update_sql), vec![Value::Str(id.as_str().into())])
-                    .await?;
-                tx.commit().await?;
-            } else {
-                for stmt in statements {
-                    let sql = stmt.trim();
-                    if !sql.is_empty() && !sql.starts_with("-- ") {
-                        pool.execute_raw(Cow::Owned(sql.to_owned()), Vec::new())
-                            .await?;
-                    }
-                }
-                pool.execute_raw(Cow::Owned(update_sql), vec![Value::Str(id.as_str().into())])
-                    .await?;
+            // Keep DDL/DML, session pragmas and tracking on one connection.
+            // SQLite migration transactions disable FKs before BEGIN and
+            // validate references before COMMIT; Postgres supports atomic DDL.
+            // MySQL DDL still has the server's implicit-commit semantics.
+            let tx = Tx::begin_migration(pool).await?;
+            if pool.provider() == Provider::Postgres {
+                tx.execute_raw(
+                    Cow::Borrowed("SELECT pg_advisory_xact_lock($1)"),
+                    vec![Value::I64(advisory_lock_key())],
+                )
+                .await?;
             }
+            let still_applied_sql = format!(
+                "SELECT id FROM _ruprizzle_migrations WHERE id = {} AND rolled_back_at IS NULL",
+                dialect.placeholder(0)
+            );
+            if tx
+                .fetch_all_raw(
+                    Cow::Owned(still_applied_sql),
+                    vec![Value::Str(id.as_str().into())],
+                )
+                .await?
+                .is_empty()
+            {
+                tx.rollback().await?;
+                continue;
+            }
+            for stmt in statements {
+                if !stmt.trim().is_empty() {
+                    tx.execute_raw(Cow::Owned(stmt), Vec::new()).await?;
+                }
+            }
+            tx.execute_raw(Cow::Owned(update_sql), vec![Value::Str(id.as_str().into())])
+                .await?;
+            check_sqlite_foreign_keys(&tx).await?;
+            tx.commit().await?;
 
             applied.push(id);
         }
@@ -451,31 +460,23 @@ impl Migrator {
             return Ok(());
         }
 
-        if pool.provider() == Provider::Sqlite {
-            let tx = Tx::begin(pool).await?;
-            tx.execute_raw(Cow::Owned("PRAGMA foreign_keys = OFF".into()), Vec::new())
-                .await?;
-            for table in &tables {
-                let sql = format!("DROP TABLE {};", dialect.quote_ident(table));
-                tx.execute_raw(Cow::Owned(sql), Vec::new()).await?;
-            }
-            tx.execute_raw(Cow::Owned("PRAGMA foreign_keys = ON".into()), Vec::new())
-                .await?;
-            tx.commit().await?;
-        } else {
-            let tx = Tx::begin(pool).await?;
-            for table in &tables {
-                let sql = format!("DROP TABLE {} CASCADE;", dialect.quote_ident(table));
-                tx.execute_raw(Cow::Owned(sql), Vec::new()).await?;
-            }
-            tx.commit().await?;
+        let tx = Tx::begin_migration(pool).await?;
+        for table in &tables {
+            let cascade = if pool.provider() == Provider::Postgres {
+                " CASCADE"
+            } else {
+                ""
+            };
+            let sql = format!("DROP TABLE {}{cascade};", dialect.quote_ident(table));
+            tx.execute_raw(Cow::Owned(sql), Vec::new()).await?;
         }
-
-        pool.execute_raw(
-            Cow::Owned("DELETE FROM _ruprizzle_migrations".into()),
+        tx.execute_raw(
+            Cow::Borrowed("DELETE FROM _ruprizzle_migrations"),
             Vec::new(),
         )
         .await?;
+        check_sqlite_foreign_keys(&tx).await?;
+        tx.commit().await?;
 
         Ok(())
     }
@@ -492,6 +493,20 @@ impl Migrator {
         let rows = decode_string_rows(batch)?;
         Ok(rows.into_iter().collect())
     }
+}
+
+async fn check_sqlite_foreign_keys(tx: &Tx) -> Result<(), Error> {
+    if tx.dialect().name() == "sqlite"
+        && !tx
+            .fetch_all_raw(Cow::Borrowed("PRAGMA foreign_key_check"), Vec::new())
+            .await?
+            .is_empty()
+    {
+        return Err(Error::Message(
+            "migration violates SQLite foreign-key constraints".into(),
+        ));
+    }
+    Ok(())
 }
 
 fn tracking_upsert_sql(dialect: &dyn DbDialect, parameter_count: usize) -> String {
@@ -642,13 +657,20 @@ pub fn split_statements(sql: &str) -> Vec<String> {
 
     while i < chars.len() {
         match chars[i] {
-            '\'' => {
-                current.push('\'');
+            quote @ ('\'' | '"' | '`' | '[') => {
+                let closing = if quote == '[' { ']' } else { quote };
+                current.push(quote);
                 i += 1;
                 while i < chars.len() {
                     current.push(chars[i]);
-                    if chars[i] == '\'' {
+                    if chars[i] == closing {
                         i += 1;
+                        // Standard SQL quotes escape themselves by doubling.
+                        if quote != '[' && chars.get(i) == Some(&closing) {
+                            current.push(closing);
+                            i += 1;
+                            continue;
+                        }
                         break;
                     }
                     i += 1;
@@ -682,11 +704,17 @@ pub fn split_statements(sql: &str) -> Vec<String> {
             }
             '/' if i + 1 < chars.len() && chars[i + 1] == '*' => {
                 i += 2;
-                while i + 1 < chars.len() && !(chars[i] == '*' && chars[i + 1] == '/') {
-                    i += 1;
-                }
-                if i + 1 < chars.len() {
-                    i += 2;
+                let mut depth = 1usize;
+                while i < chars.len() && depth > 0 {
+                    if chars.get(i) == Some(&'/') && chars.get(i + 1) == Some(&'*') {
+                        depth = depth.saturating_add(1);
+                        i += 2;
+                    } else if chars.get(i) == Some(&'*') && chars.get(i + 1) == Some(&'/') {
+                        depth = depth.saturating_sub(1);
+                        i += 2;
+                    } else {
+                        i += 1;
+                    }
                 }
                 current.push(' ');
             }

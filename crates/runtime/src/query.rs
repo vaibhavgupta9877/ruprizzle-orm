@@ -8,8 +8,8 @@ use crate::Error;
 use crate::aggregate::{AggregateEntry, AggregateSet, GroupBy};
 use crate::col::{Column, Projection};
 use crate::compile::{
-    CompiledSql, SetExpr, delete, dialect_for_pool, insert, insert_many, join_select_with_columns,
-    select, update_with_sets, upsert,
+    CompiledSql, SetExpr, delete, dialect_for_pool, insert, insert_many,
+    join_select_with_columns_and_lateral, select, select_with_omitted, update_with_sets, upsert,
 };
 use crate::executor::Executor;
 use crate::filter::{Cte, CteQuery, Filter, FilterNode};
@@ -46,6 +46,7 @@ pub struct SelectQuery<'db, M: Model, Out = M, I = ()> {
     join: Option<JoinSpec>,
     with_deleted: bool,
     only_deleted: bool,
+    include_omitted: bool,
     _out: PhantomData<fn() -> Out>,
 }
 
@@ -96,6 +97,7 @@ where
             join: None,
             with_deleted: false,
             only_deleted: false,
+            include_omitted: false,
             _out: PhantomData,
         }
     }
@@ -215,7 +217,7 @@ where
     /// removed in `2.0`.
     #[must_use]
     #[deprecated(
-        since = "1.5.2",
+        since = "1.6.0",
         note = "has no effect: the query cache is not wired to execution; use InMemoryCache directly"
     )]
     pub fn cache(self, _ttl: std::time::Duration) -> Self {
@@ -225,7 +227,7 @@ where
     /// **Does nothing.** See [`SelectQuery::cache`].
     #[must_use]
     #[deprecated(
-        since = "1.5.2",
+        since = "1.6.0",
         note = "has no effect: the query cache is not wired to execution; use InMemoryCache directly"
     )]
     pub fn cache_key(self, _key: impl Into<String>) -> Self {
@@ -235,7 +237,7 @@ where
     /// **Does nothing.** See [`SelectQuery::cache`].
     #[must_use]
     #[deprecated(
-        since = "1.5.2",
+        since = "1.6.0",
         note = "has no effect: the query cache is not wired to execution; use InMemoryCache directly"
     )]
     pub fn cache_tag(self, _tag: impl Into<String>) -> Self {
@@ -249,7 +251,7 @@ where
     /// will be implemented or removed in `2.0`.
     #[must_use]
     #[deprecated(
-        since = "1.5.2",
+        since = "1.6.0",
         note = "has no effect: build the query on RoutedPool::primary() instead"
     )]
     pub fn use_primary(self) -> Self {
@@ -263,7 +265,7 @@ where
     /// [`RoutedPool::select_replica()`](crate::RoutedPool::select_replica).
     #[must_use]
     #[deprecated(
-        since = "1.5.2",
+        since = "1.6.0",
         note = "has no effect: build the query on a RoutedPool or RoutedPool::select_replica()"
     )]
     pub fn use_replica(self) -> Self {
@@ -387,6 +389,72 @@ where
         self.join_with::<J, Join2<Maybe<M>, Maybe<J>>>(JoinKind::Full, Some(alias), on)
     }
 
+    /// Adds a `CROSS JOIN` to another model (Cartesian product, no `ON` clause).
+    pub fn cross_join<J: Model>(self) -> SelectQuery<'db, M, Join2<M, J>, I> {
+        self.join_with::<J, Join2<M, J>>(
+            JoinKind::Cross,
+            None,
+            JoinOn {
+                node: FilterNode::And(Vec::new()),
+            },
+        )
+    }
+
+    /// Adds an aliased `CROSS JOIN` to another model.
+    pub fn cross_join_aliased<J: Model>(
+        self,
+        alias: &'static str,
+    ) -> SelectQuery<'db, M, Join2<M, J>, I> {
+        self.join_with::<J, Join2<M, J>>(
+            JoinKind::Cross,
+            Some(alias),
+            JoinOn {
+                node: FilterNode::And(Vec::new()),
+            },
+        )
+    }
+
+    /// Adds a `LEFT JOIN LATERAL (<subquery>) AS <alias> ON TRUE`.
+    ///
+    /// Supported on PostgreSQL and MySQL 8.0.14+; returns an error on SQLite.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if compiling the lateral subquery fails.
+    pub fn left_join_lateral<J: Model>(
+        self,
+        subquery: SelectQuery<'db, J>,
+        alias: &'static str,
+    ) -> Result<SelectQuery<'db, M, LeftJoin2<M, J>, I>, Error> {
+        let compiled_sub = subquery.to_sql()?;
+        Ok(SelectQuery {
+            exec: self.exec,
+            filter: self.filter,
+            projection: Vec::new(),
+            order: self.order,
+            limit: self.limit,
+            offset: self.offset,
+            distinct: self.distinct,
+            ctes: self.ctes,
+            includes: self.includes,
+            join: Some(JoinSpec {
+                kind: JoinKind::LeftLateral,
+                right_table: J::TABLE,
+                right_columns: J::COLUMNS,
+                right_alias: Some(alias),
+                on: JoinOn {
+                    node: FilterNode::And(Vec::new()),
+                },
+                right_deleted_at: None,
+                lateral_subquery: Some(compiled_sub),
+            }),
+            with_deleted: self.with_deleted,
+            only_deleted: self.only_deleted,
+            include_omitted: self.include_omitted,
+            _out: PhantomData,
+        })
+    }
+
     /// Includes soft-deleted rows in the query results (disables default `WHERE deleted_at IS NULL`).
     pub fn with_deleted(mut self) -> Self {
         self.with_deleted = true;
@@ -424,9 +492,11 @@ where
                 right_alias,
                 on: on.into(),
                 right_deleted_at: J::DELETED_AT_COLUMN,
+                lateral_subquery: None,
             }),
             with_deleted: self.with_deleted,
             only_deleted: self.only_deleted,
+            include_omitted: self.include_omitted,
             _out: PhantomData,
         }
     }
@@ -485,6 +555,7 @@ where
             join: self.join,
             with_deleted: self.with_deleted,
             only_deleted: self.only_deleted,
+            include_omitted: self.include_omitted,
             _out: PhantomData,
         }
     }
@@ -504,8 +575,20 @@ where
             join: None,
             with_deleted: self.with_deleted,
             only_deleted: self.only_deleted,
+            include_omitted: self.include_omitted,
             _out: PhantomData,
         }
+    }
+
+    /// Includes fields marked `@omit` in the `SELECT` projection.
+    ///
+    /// By default, `@omit` columns are replaced with `NULL AS <col>` in SQL
+    /// and decoded as `Default::default()` so sensitive fields are not fetched
+    /// over the wire unless explicitly requested.
+    #[must_use]
+    pub fn include_omitted(mut self) -> Self {
+        self.include_omitted = true;
+        self
     }
 
     /// Returns `true` when this query is known to load every row of the model's
@@ -535,6 +618,12 @@ where
                 JoinKind::Full if !dialect.supports_full_join() => {
                     return Err(Error::Message(format!(
                         "FULL OUTER JOIN is not supported by {}",
+                        dialect.name()
+                    )));
+                }
+                JoinKind::LeftLateral if !dialect.supports_lateral_join() => {
+                    return Err(Error::Message(format!(
+                        "LEFT JOIN LATERAL is not supported by {}",
                         dialect.name()
                     )));
                 }
@@ -576,22 +665,27 @@ where
     pub(crate) fn to_sql_without_cte(&self) -> Result<CompiledSql, Error> {
         self.check_join_support()?;
         let dialect = self.exec.dialect();
-        let eff_filter = self.effective_filter();
+        let mut eff_filter = self.effective_filter();
         if let Some(ref join) = self.join {
             // `with_deleted()` opts both sides out. `only_deleted()` selects the
             // left model's recycle bin but still joins live right-hand rows.
             let on = match join.right_deleted_at {
-                Some(column) if !self.with_deleted => FilterNode::And(vec![
-                    join.on.node.clone(),
-                    FilterNode::Null {
+                Some(column) if !self.with_deleted => {
+                    let deleted_pred = FilterNode::Null {
                         table: join.right_alias.unwrap_or(join.right_table),
                         column,
                         negated: false,
-                    },
-                ]),
+                    };
+                    if join.kind == JoinKind::Cross {
+                        eff_filter = eff_filter.and(Filter::new(deleted_pred));
+                        join.on.node.clone()
+                    } else {
+                        FilterNode::And(vec![join.on.node.clone(), deleted_pred])
+                    }
+                }
                 _ => join.on.node.clone(),
             };
-            Ok(join_select_with_columns::<M>(
+            Ok(join_select_with_columns_and_lateral::<M>(
                 dialect,
                 M::TABLE,
                 M::COLUMNS,
@@ -600,6 +694,7 @@ where
                 join.right_alias,
                 join.kind,
                 &on,
+                join.lateral_subquery.as_ref(),
                 &eff_filter.node,
                 &self.order,
                 self.limit,
@@ -607,7 +702,7 @@ where
                 self.distinct,
             ))
         } else {
-            Ok(select::<M>(
+            Ok(select_with_omitted::<M>(
                 dialect,
                 M::TABLE,
                 &self.projection,
@@ -616,6 +711,7 @@ where
                 self.limit,
                 self.offset,
                 self.distinct,
+                self.include_omitted,
             ))
         }
     }
@@ -976,9 +1072,111 @@ where
     where
         Out: Send + Unpin + RowDecode,
     {
-        self.fetch_optional()
-            .await?
-            .ok_or_else(|| Error::Message("no row found for query".into()))
+        self.fetch_optional().await?.ok_or(Error::NotFound)
+    }
+}
+
+/// Synchronous execution for the native rusqlite backend.
+///
+/// These methods run the statement on the calling thread, with no
+/// `spawn_blocking` hop and no async state machine. They return an error unless
+/// the executor is the native rusqlite pool (`connect` with `driver=rusqlite`).
+///
+/// They do not support `.include(...)`. Includes issue several dependent
+/// queries and group them in memory; use the async `exec` path for those.
+///
+/// **Blocking:** calling these from an async task parks that Tokio worker for
+/// the whole statement. Use them from synchronous code, or from work already on
+/// a blocking thread.
+#[cfg(feature = "sqlite-rusqlite")]
+impl<'db, M: Model, Out> SelectQuery<'db, M, Out, ()> {
+    fn sync_pool(&self) -> Result<&crate::rusqlite::RusqlitePool, Error> {
+        self.exec.as_rusqlite().ok_or_else(|| {
+            Error::Message(
+                "synchronous queries need the native rusqlite pool; connect with driver=rusqlite"
+                    .into(),
+            )
+        })
+    }
+
+    /// Runs the query on the calling thread and returns every row.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if the executor is not the native rusqlite pool, or on
+    /// SQL or decode failures.
+    pub fn fetch_all_blocking(self) -> Result<Vec<Out>, Error>
+    where
+        Out: crate::rusqlite::FromRusqliteRow,
+    {
+        self.check_join_support()?;
+        let compiled = self.to_sql()?;
+        let pool = self.sync_pool()?;
+        self.exec.on_query();
+        pool.fetch_decoded_blocking::<Out>(&compiled.sql, &compiled.binds)
+    }
+
+    /// Runs the query on the calling thread and returns the first row, if any.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::fetch_all_blocking`].
+    pub fn fetch_optional_blocking(mut self) -> Result<Option<Out>, Error>
+    where
+        Out: crate::rusqlite::FromRusqliteRow,
+    {
+        self.limit = Some(1);
+        Ok(self.fetch_all_blocking()?.into_iter().next())
+    }
+
+    /// Runs the query on the calling thread and returns exactly one row.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::NotFound`] if no row matches, or as for
+    /// [`Self::fetch_all_blocking`].
+    pub fn fetch_one_blocking(self) -> Result<Out, Error>
+    where
+        Out: crate::rusqlite::FromRusqliteRow,
+    {
+        self.fetch_optional_blocking()?.ok_or(Error::NotFound)
+    }
+
+    /// Counts matching rows on the calling thread.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::fetch_all_blocking`].
+    pub fn count_blocking(self) -> Result<i64, Error> {
+        self.check_join_support()?;
+        let dialect = self.exec.dialect();
+        let eff_filter = self.effective_filter();
+        let compiled = crate::compile::count::<M>(dialect, M::TABLE, &eff_filter.node);
+        let compiled = crate::compile::with_cte_prefix(dialect, &self.ctes, compiled);
+        let pool = self.sync_pool()?;
+        self.exec.on_query();
+        let mut counts = pool.fetch_decoded_blocking::<(i64,)>(&compiled.sql, &compiled.binds)?;
+        let (count,) = counts
+            .pop()
+            .ok_or_else(|| Error::Message("COUNT(*) returned no row".into()))?;
+        Ok(count)
+    }
+
+    /// Whether any row matches, on the calling thread.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Self::fetch_all_blocking`].
+    pub fn exists_blocking(self) -> Result<bool, Error> {
+        self.check_join_support()?;
+        let dialect = self.exec.dialect();
+        let eff_filter = self.effective_filter();
+        let compiled = crate::compile::exists::<M>(dialect, M::TABLE, &eff_filter.node);
+        let compiled = crate::compile::with_cte_prefix(dialect, &self.ctes, compiled);
+        let pool = self.sync_pool()?;
+        self.exec.on_query();
+        let rows = pool.fetch_decoded_blocking::<(i64,)>(&compiled.sql, &compiled.binds)?;
+        Ok(!rows.is_empty())
     }
 }
 
@@ -1230,9 +1428,7 @@ where
     where
         Out: Send + Unpin,
     {
-        self.fetch_optional()
-            .await?
-            .ok_or_else(|| Error::Message("no row found for query".into()))
+        self.fetch_optional().await?.ok_or(Error::NotFound)
     }
 }
 
@@ -1329,9 +1525,7 @@ where
     where
         Out: Send + Unpin + RowDecode,
     {
-        self.fetch_optional()
-            .await?
-            .ok_or_else(|| Error::Message("no row found for query".into()))
+        self.fetch_optional().await?.ok_or(Error::NotFound)
     }
 }
 
@@ -1423,9 +1617,7 @@ where
     /// Returns [`Error::Sqlx`] for database errors, including the case where no
     /// row matches.
     pub async fn exec_one(self) -> Result<M, Error> {
-        self.exec_optional()
-            .await?
-            .ok_or_else(|| Error::Message("no row found for query".into()))
+        self.exec_optional().await?.ok_or(Error::NotFound)
     }
 }
 

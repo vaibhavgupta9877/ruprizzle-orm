@@ -4,8 +4,13 @@ This is an honest list of what ruprizzle does and does not do. It is a
 feature, not an apology: knowing the boundaries up front is how you decide
 whether the tool is right for your project.
 
-## Current release (`1.5.1`)
+## Current release (`1.6.0`)
 
+- **Query caching is manual.** `InMemoryCache` is a standalone TTL/tag cache.
+  Query execution does not populate or consult it; applications must call
+  `get`/`set` and invalidate tags after writes. Deprecated `SelectQuery::cache`,
+  `cache_key` and `cache_tag` methods do nothing. Cache hit/miss metrics are not
+  emitted automatically.
 - **Heuristic renames** are suggested automatically. Add `@renamedFrom` to
   confirm or ignore the prompt; the diff never renames silently.
 - **`db push`** does not write migration files and is only for prototyping.
@@ -61,7 +66,7 @@ whether the tool is right for your project.
   `sqlx` ships, MySQL/MariaDB is supported and tested but is not marketed as
   production-grade; Postgres and SQLite carry no such exception.
 
-## Release-specific gaps (`1.6.0`)
+## Release-specific gaps (`1.6.0`, still open in `1.7.0`)
 
 - **Ruprizzle Studio has token authentication only.** Since `1.6` every request
   needs the per-run session token (random, or `--token` / `RUPRIZZLE_STUDIO_TOKEN`):
@@ -70,7 +75,7 @@ whether the tool is right for your project.
   `Authorization: Bearer`. There are no user accounts or roles and no TLS, so off
   loopback the token crosses the network in cleartext. It binds `127.0.0.1` by
   default and refuses `--allow-writes` on a non-loopback host without
-  `--yes-i-know`; do not expose it on an untrusted network. Since `1.5.2` it refuses requests whose `Host`
+  `--yes-i-know`; do not expose it on an untrusted network. Since `1.6.0` it refuses requests whose `Host`
   is not Studio's own name (DNS rebinding) and mutations without Studio's `Origin`
   and session token (CSRF), so a web page open in the same browser cannot drive it.
   Scripted `POST`s from `curl` are refused for the same reason.
@@ -93,9 +98,21 @@ whether the tool is right for your project.
 - **Studio templates use `askama` 0.14**, not the latest 0.15+/0.16, because
   those need Rust 1.88 and the workspace MSRV is 1.85.
 
+## Pre-1.x releases: explicit transaction end
+
+Releases `0.1.0-alpha.3` and `0.1.1-beta.1` shipped native `rusqlite` and
+`tokio-postgres` transaction types that did not roll back when a transaction was dropped
+without `commit()` or `rollback()`. On the `rusqlite` path the connection was leaked; on
+the `tokio-postgres` path it went back to the pool with its transaction still open. Both
+were fixed on 2026-08-13 and every later release has the fix, so upgrade to `1.5.1` or
+newer. If you cannot upgrade yet, call `commit()` or `rollback()` explicitly on every
+transaction path.
+
 ## Deferred / not implemented
 
-- Polymorphic relations.
+- Polymorphic relations (a relation that targets one of several models). `filter_type`
+  is only an equality filter on a discriminator column, for single-table inheritance;
+  it does not create or resolve polymorphic relations.
 - Row-level security and multi-tenancy (`@@tenant`/`@@policy` are rejected at
   validation; they were removed from the LSP so they cannot appear to work).
 - Vector / pgvector search.

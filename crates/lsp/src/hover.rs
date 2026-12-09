@@ -125,6 +125,7 @@ fn attribute_documentation(attr_path: &str) -> String {
         "createdAt" => "### `@createdAt`\n\nConvenience attribute for automatically storing the row creation timestamp.".to_owned(),
         "relation" => "### `@relation(fields: [...], references: [...])`\n\nSpecifies the foreign key binding and referential actions for relational navigation.".to_owned(),
         "map" => "### `@map(\"...\")`\n\nMaps this schema field to a different physical database column name.".to_owned(),
+        "omit" => "### `@omit`\n\nExcludes this field from default `SELECT` projections (emits `NULL AS <col>`) and JSON serialization (`#[serde(skip_serializing)]`). Use `.include_omitted()` on `SelectQuery` when the column is explicitly needed.".to_owned(),
         "ignore" => "### `@ignore`\n\nOmits this field from the generated Rust client interface.".to_owned(),
         _ => format!("### `@{attr_path}`\n\nField attribute directive."),
     }

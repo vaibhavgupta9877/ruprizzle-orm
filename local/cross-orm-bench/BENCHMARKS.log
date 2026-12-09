@@ -1,6 +1,6 @@
 Cross-ORM benchmark log
 =======================
-Timestamp: 2026-08-18T06:04:32.469199+00:00
+Timestamp: 2026-12-09T18:30:34.377887+00:00
 Warm-up trials: 1
 Measured trials: 10
 Concurrency levels: [1, 10, 100]
@@ -9,87 +9,90 @@ Units: us/op (microseconds per operation)
 
 End-to-end results
 ------------------
-Operation                    ruprizzle (sqlx) ruprizzle (rusqlite)           prax        sea-orm         diesel         prisma        drizzle
----------------------------------------------------------------------------------------------------------------------------------------------
-select_by_pk                           25.1            3.1           17.9           66.8            9.9          173.1           39.0
-find_many_1000                      1,634.4          386.3          741.9        1,559.1          305.4        2,820.7          409.9
-find_filtered_ordered               1,797.4          565.4          925.6        1,603.9          425.3        3,225.3          504.7
-find_filtered_paginated               386.1          300.0          361.7          455.4          307.9          629.8          357.0
-find_in_list                          107.7           30.0           98.8          130.7           39.6          404.2           99.0
-find_complex_filter                   314.2          162.1          251.8          340.4          164.2          774.0          228.6
-count_filtered                         40.1           20.3           44.4           91.3           25.7          170.1           45.8
-exists_filtered                        20.7            2.7           22.1           70.0            9.6          151.4           41.6
-include_posts                      21,139.9        7,553.3       10,741.2       20,856.5        3,627.0       40,867.0      188,946.9
-include_author                     20,764.9        7,122.6        8,779.8       20,716.5        3,285.4       78,985.7       16,595.5
-include_posts_and_comments        131,693.4       59,759.2       41,534.5      114,364.3       20,605.2      251,942.4    9,214,149.0
-include_posts_with_tags            54,108.5       28,362.6       24,896.2       54,784.9        8,156.6      280,121.6       37,234.5
-find_popular_posts                  1,458.4        1,266.3        2,058.7        1,671.5        1,275.6        2,805.2        5,655.4
-prepared_select_by_pk                  24.6            2.3            4.9           84.7           10.0          194.2           14.9
-stream_find_many_1000               2,296.3          705.6           57.1        1,807.1          225.6        3,290.1          327.0
-bulk_insert_1000                    1,912.4        1,383.1        1,059.0        6,027.3        6,689.7       14,142.5        9,069.6
+Operation                    ruprizzle (sqlx) ruprizzle (rusqlite)           prax        sea-orm         diesel          turso         prisma        drizzle
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+select_by_pk                           21.6           15.9           17.3           66.4            9.8            1.7          176.9           39.1
+find_many_1000                      1,626.4          423.9          711.6        1,585.8          302.0          248.3        2,820.8          418.5
+find_filtered_ordered               1,784.9          600.7          905.3        1,649.0          431.7          407.0        3,276.8          505.2
+find_filtered_paginated               375.2          344.2          351.8          439.6          296.6          143.8          639.1          368.6
+find_in_list                          105.8           61.9           87.9          133.5           38.6           32.3          414.2          107.3
+find_complex_filter                   306.7          202.1          220.9          338.6          162.2          163.9          771.2          238.0
+count_filtered                         39.6           48.2           37.0           77.6           25.8           28.0          176.8           54.2
+exists_filtered                        17.7           28.9           18.7           63.3            9.5            6.7          155.1           40.5
+include_posts                      21,515.1        7,424.7       10,695.6       20,500.2        3,675.4        1,872.7       41,228.4      189,489.7
+include_author                     21,339.0        7,356.8        8,877.5       20,579.1        3,322.5              —       80,334.1       17,539.4
+include_posts_and_comments        130,792.4       54,392.2       42,193.9      112,697.6       20,716.2              —      255,597.5    9,205,216.8
+include_posts_with_tags            53,706.9       26,061.8       25,429.5       55,434.8        8,213.0              —      254,236.9       36,802.7
+find_popular_posts                  1,420.3        1,322.1        1,990.6        1,676.3        1,252.8              —        2,489.2        5,655.1
+prepared_select_by_pk                  23.1           17.4            4.1           60.0            9.9            1.6          150.8           15.3
+stream_find_many_1000               1,293.0          851.8           51.5        1,801.2          228.8              —        2,463.2          276.2
+bulk_insert_1000                    1,830.8        1,447.8        1,121.7        5,558.3        6,933.3        2,337.8       11,601.6        8,640.3
 
 Query construction (no I/O)
 ---------------------------
-Operation                    ruprizzle (sqlx) ruprizzle (rusqlite)           prax        sea-orm         diesel         prisma        drizzle
----------------------------------------------------------------------------------------------------------------------------------------------
-to_sql_select_by_pk                     0.7            0.7            0.4            7.6            0.7            0.1           11.6
-to_sql_select_filter_order              1.7            1.7            1.1           12.3            1.0            0.1           17.1
-to_sql_select_in_list                   2.5            2.5            4.3           25.8            2.7            0.7           39.4
-to_sql_select_complex_filter            2.0            2.0            1.5           14.3            1.1            0.1           19.8
-to_sql_select_paginated                 1.7            1.7            1.1           11.8            1.0            0.1           18.2
-to_sql_prepared_select_by_pk            0.7            0.7            0.4            2.7            0.8            0.1           11.9
-prepared_rebind_select_by_pk            0.0            0.0            0.1            0.1            0.2            0.1            0.1
-to_sql_conditional_filter               1.0            1.0            0.4            9.1            0.8            0.3           15.3
-to_sql_select_with_cte                  1.9            1.9            0.8           19.1            0.2            0.1           36.5
-to_sql_select_with_recursive_cte            2.8            2.8            0.5           25.6            0.2            0.1            0.1
-to_sql_set_union                        1.8            1.6            0.9           17.1            1.1            0.1           27.3
-to_sql_select_with_join                 1.0            1.0            0.1           11.4            1.1            0.1           30.1
-to_sql_select_exists_subquery            1.3            1.3            0.1           18.0            1.1            0.1           24.3
-to_sql_select_in_subquery               1.7            1.7            0.1           13.1            0.8            0.1           19.1
-to_sql_nested_insert                    1.3            1.4            0.4            0.0            0.6            0.1           20.3
-to_sql_nested_update                    0.9            1.0            0.3            0.0            0.3            0.1           17.6
+Operation                    ruprizzle (sqlx) ruprizzle (rusqlite)           prax        sea-orm         diesel          turso         prisma        drizzle
+------------------------------------------------------------------------------------------------------------------------------------------------------------
+to_sql_select_by_pk                     0.8            0.8            0.4            7.4            0.9              —            0.1           12.2
+to_sql_select_filter_order              1.7            1.7            1.1           12.2            1.2              —            0.1           18.1
+to_sql_select_in_list                   2.7            2.7            4.4           25.0            3.2              —            0.7           40.6
+to_sql_select_complex_filter            2.2            2.2            1.5           13.9            1.5              —            0.1           20.4
+to_sql_select_paginated                 1.7            1.7            1.1           11.7            1.2              —            0.1           18.8
+to_sql_prepared_select_by_pk            0.8            0.8            0.4            2.7            0.9              —            0.1           12.3
+prepared_rebind_select_by_pk            0.0            0.0            0.1            0.1            0.7              —            0.1            0.1
+to_sql_conditional_filter               1.0            1.0            0.4            8.4            1.1              —            0.3           15.5
+to_sql_select_with_cte                  1.9            1.9            0.8           16.4            0.4              —            0.1           36.7
+to_sql_select_with_recursive_cte            3.0            3.0            0.5           21.5            0.4              —            0.0            0.1
+to_sql_set_union                        1.5            1.5            0.9           14.4            1.4              —            0.1           27.5
+to_sql_select_with_join                 1.0            1.0            0.1            9.7            1.4              —            0.0           30.9
+to_sql_select_exists_subquery            1.4            1.4            0.1           15.1            1.3              —            0.0           25.1
+to_sql_select_in_subquery               1.7            1.7            0.1           11.2            1.0              —            0.1           19.4
+to_sql_nested_insert                    1.3            1.3            0.4            0.0            0.7              —            0.0           20.1
+to_sql_nested_update                    0.9            0.9            0.3            0.0            0.4              —            0.0           18.5
 
 Percentiles (ruprizzle sqlx)
 ----------------------------
 Operation                             p50          p95          p99
 ------------------------------------------------------------------
-select_by_pk                         25.1         32.5         33.5
-find_many_1000                     1634.4       1701.2       1725.8
-find_filtered_ordered              1797.4       1863.1       1863.7
-find_filtered_paginated             386.1        407.9        408.7
-find_in_list                        107.7        122.2        125.4
-find_complex_filter                 314.2        338.3        342.2
-count_filtered                       40.1         48.2         49.8
-exists_filtered                      20.7         30.8         33.0
-include_posts                     21139.9      23082.5      23460.9
-include_author                    20764.9      21973.5      22057.2
-include_posts_and_comments       131693.4     138897.9     139415.8
-include_posts_with_tags           54108.5      57747.5      57792.9
-find_popular_posts                 1458.4       1482.6       1484.6
-prepared_select_by_pk                24.6         32.3         32.7
-stream_find_many_1000              2296.3       2385.9       2397.2
-bulk_insert_1000                   1912.4       2980.8       3497.2
-to_sql_select_by_pk                   0.7          0.7          0.7
-to_sql_select_filter_order            1.7          1.7          1.8
-to_sql_select_in_list                 2.5          2.5          2.6
-to_sql_select_complex_filter          2.0          2.1          2.2
-to_sql_select_paginated               1.7          1.8          1.9
-to_sql_prepared_select_by_pk          0.7          0.7          0.7
+select_by_pk                         21.6         27.2         27.4
+find_many_1000                     1626.4       1685.5       1687.4
+find_filtered_ordered              1784.9       1819.1       1830.0
+find_filtered_paginated             375.2        398.4        404.5
+find_in_list                        105.8        112.8        114.4
+find_complex_filter                 306.7        327.3        332.5
+count_filtered                       39.6         53.8         57.0
+exists_filtered                      17.7         33.0         38.1
+include_posts                     21515.1      22586.3      22925.5
+include_author                    21339.0      22138.5      22385.1
+include_posts_and_comments       130792.4     134340.9     134578.8
+include_posts_with_tags           53706.9      56813.8      56864.9
+find_popular_posts                 1420.3       1441.2       1444.3
+prepared_select_by_pk                23.1         32.0         32.4
+stream_find_many_1000              1293.0       1334.8       1338.3
+bulk_insert_1000                   1830.8       2094.5       2120.8
+to_sql_select_by_pk                   0.8          0.8          0.8
+to_sql_select_filter_order            1.7          1.8          1.8
+to_sql_select_in_list                 2.7          2.8          2.8
+to_sql_select_complex_filter          2.2          2.2          2.2
+to_sql_select_paginated               1.7          1.8          1.8
+to_sql_prepared_select_by_pk          0.8          0.9          0.9
 prepared_rebind_select_by_pk          0.0          0.0          0.0
-to_sql_conditional_filter             1.0          1.0          1.0
+to_sql_conditional_filter             1.0          1.2          1.3
 to_sql_select_with_cte                1.9          1.9          1.9
-to_sql_select_with_recursive_cte          2.8          2.9          2.9
-to_sql_set_union                      1.8          1.8          1.8
+to_sql_select_with_recursive_cte          3.0          3.0          3.0
+to_sql_set_union                      1.5          1.5          1.5
 to_sql_select_with_join               1.0          1.0          1.0
-to_sql_select_exists_subquery          1.3          1.4          1.4
+to_sql_select_exists_subquery          1.4          1.4          1.4
 to_sql_select_in_subquery             1.7          1.7          1.7
-to_sql_nested_insert                  1.3          1.4          1.4
-to_sql_nested_update                  0.9          1.0          1.0
+to_sql_nested_insert                  1.3          1.4          1.5
+to_sql_nested_update                  0.9          0.9          0.9
 
 Throughput (ops/sec)
 --------------------
 Backend       Concurrency     select_by_pk   find_many_1000   bulk_insert_1000
 --------------------------------------------------------------------------------
+sqlite                  1            168.8              8.4                1.7
+sqlite                 10           1422.4             71.1               14.2
+sqlite                100           2138.2            106.9               21.4
 
 Per-driver, per-operation statistics
 ------------------------------------
@@ -97,251 +100,266 @@ Per-driver, per-operation statistics
 ruprizzle (sqlx)
 Operation                            mean       median          p50          p95          p99          min          max        stdev      CV%
 ----------------------------------------------------------------------------------------------------------------------------------
-select_by_pk                         25.7         25.1         25.1         32.5         33.5         20.6         33.7          4.5     17.5
-find_many_1000                     1636.5       1634.4       1634.4       1701.2       1725.8       1553.1       1731.9         48.3      2.9
-find_filtered_ordered              1790.8       1797.4       1797.4       1863.1       1863.7       1691.7       1863.9         57.2      3.2
-find_filtered_paginated             384.4        386.1        386.1        407.9        408.7        351.5        408.9         19.0      4.9
-find_in_list                        108.5        107.7        107.7        122.2        125.4         97.0        126.2          9.8      9.1
-find_complex_filter                 314.5        314.2        314.2        338.3        342.2        279.5        343.2         18.6      5.9
-count_filtered                       40.5         40.1         40.1         48.2         49.8         34.1         50.2          5.4     13.3
-exists_filtered                      21.8         20.7         20.7         30.8         33.0         16.4         33.6          5.5     25.1
-include_posts                     21452.8      21139.9      21139.9      23082.5      23460.9      20428.4      23555.5        976.3      4.6
-include_author                    20968.4      20764.9      20764.9      21973.5      22057.2      20186.4      22078.1        663.4      3.2
-include_posts_and_comments       132831.8     131693.4     131693.4     138897.9     139415.8     126043.2     139545.2       4242.2      3.2
-include_posts_with_tags           54438.4      54108.5      54108.5      57747.5      57792.9      51686.4      57804.3       2024.4      3.7
-find_popular_posts                 1463.0       1458.4       1458.4       1482.6       1484.6       1444.3       1485.1         13.5      0.9
-prepared_select_by_pk                25.9         24.6         24.6         32.3         32.7         19.0         32.8          4.7     18.3
-stream_find_many_1000              2305.4       2296.3       2296.3       2385.9       2397.2       2244.9       2400.1         55.9      2.4
-bulk_insert_1000                   2101.4       1912.4       1912.4       2980.8       3497.2       1797.1       3626.3        548.9     26.1
-to_sql_select_by_pk                   0.7          0.7          0.7          0.7          0.7          0.7          0.7          0.0      0.8
-to_sql_select_filter_order            1.7          1.7          1.7          1.7          1.8          1.7          1.8          0.0      2.2
-to_sql_select_in_list                 2.5          2.5          2.5          2.5          2.6          2.5          2.6          0.0      1.2
-to_sql_select_complex_filter          2.0          2.0          2.0          2.1          2.2          2.0          2.2          0.1      3.1
-to_sql_select_paginated               1.7          1.7          1.7          1.8          1.9          1.6          1.9          0.1      5.2
-to_sql_prepared_select_by_pk          0.7          0.7          0.7          0.7          0.7          0.7          0.7          0.0      1.7
-prepared_rebind_select_by_pk          0.0          0.0          0.0          0.0          0.0          0.0          0.0          0.0     37.7
-to_sql_conditional_filter             1.0          1.0          1.0          1.0          1.0          1.0          1.0          0.0      1.5
-to_sql_select_with_cte                1.9          1.9          1.9          1.9          1.9          1.9          1.9          0.0      1.1
-to_sql_select_with_recursive_cte          2.8          2.8          2.8          2.9          2.9          2.8          2.9          0.0      1.6
-to_sql_set_union                      1.8          1.8          1.8          1.8          1.8          1.7          1.8          0.0      2.1
-to_sql_select_with_join               1.0          1.0          1.0          1.0          1.0          1.0          1.0          0.0      1.5
-to_sql_select_exists_subquery          1.3          1.3          1.3          1.4          1.4          1.3          1.4          0.0      1.8
-to_sql_select_in_subquery             1.7          1.7          1.7          1.7          1.7          1.6          1.7          0.0      1.7
-to_sql_nested_insert                  1.3          1.3          1.3          1.4          1.4          1.3          1.4          0.0      1.5
-to_sql_nested_update                  0.9          0.9          0.9          1.0          1.0          0.9          1.0          0.0      1.6
+select_by_pk                         22.8         21.6         21.6         27.2         27.4         20.6         27.4          2.6     11.2
+find_many_1000                     1621.8       1626.4       1626.4       1685.5       1687.4       1513.2       1687.9         50.7      3.1
+find_filtered_ordered              1774.0       1784.9       1784.9       1819.1       1830.0       1666.7       1832.7         45.9      2.6
+find_filtered_paginated             377.6        375.2        375.2        398.4        404.5        349.5        406.1         15.0      4.0
+find_in_list                        104.9        105.8        105.8        112.8        114.4         94.7        114.8          6.4      6.1
+find_complex_filter                 305.6        306.7        306.7        327.3        332.5        278.4        333.8         15.6      5.1
+count_filtered                       41.9         39.6         39.6         53.8         57.0         33.8         57.8          7.1     16.8
+exists_filtered                      21.1         17.7         17.7         33.0         38.1         15.4         39.4          7.4     34.9
+include_posts                     21583.9      21515.1      21515.1      22586.3      22925.5      20344.9      23010.3        703.3      3.3
+include_author                    21196.5      21339.0      21339.0      22138.5      22385.1      19917.1      22446.8        733.4      3.5
+include_posts_and_comments       130672.4     130792.4     130792.4     134340.9     134578.8     125835.5     134638.3       2857.2      2.2
+include_posts_with_tags           53880.8      53706.9      53706.9      56813.8      56864.9      50574.7      56877.7       2001.4      3.7
+find_popular_posts                 1420.4       1420.3       1420.3       1441.2       1444.3       1397.8       1445.0         14.2      1.0
+prepared_select_by_pk                24.4         23.1         23.1         32.0         32.4         17.6         32.5          5.5     22.4
+stream_find_many_1000              1275.5       1293.0       1293.0       1334.8       1338.3       1163.2       1339.2         60.6      4.7
+bulk_insert_1000                   1884.2       1830.8       1830.8       2094.5       2120.8       1766.5       2127.4        128.5      6.8
+to_sql_select_by_pk                   0.8          0.8          0.8          0.8          0.8          0.8          0.8          0.0      0.9
+to_sql_select_filter_order            1.7          1.7          1.7          1.8          1.8          1.7          1.8          0.0      1.2
+to_sql_select_in_list                 2.7          2.7          2.7          2.8          2.8          2.7          2.8          0.0      1.0
+to_sql_select_complex_filter          2.2          2.2          2.2          2.2          2.2          2.2          2.2          0.0      0.7
+to_sql_select_paginated               1.7          1.7          1.7          1.8          1.8          1.7          1.8          0.0      1.2
+to_sql_prepared_select_by_pk          0.8          0.8          0.8          0.9          0.9          0.8          1.0          0.1      7.3
+prepared_rebind_select_by_pk          0.0          0.0          0.0          0.0          0.0          0.0          0.0          0.0     11.2
+to_sql_conditional_filter             1.0          1.0          1.0          1.2          1.3          1.0          1.3          0.1      8.3
+to_sql_select_with_cte                1.9          1.9          1.9          1.9          1.9          1.9          1.9          0.0      0.9
+to_sql_select_with_recursive_cte          3.0          3.0          3.0          3.0          3.0          3.0          3.0          0.0      1.0
+to_sql_set_union                      1.5          1.5          1.5          1.5          1.5          1.5          1.5          0.0      0.6
+to_sql_select_with_join               1.0          1.0          1.0          1.0          1.0          1.0          1.0          0.0      1.2
+to_sql_select_exists_subquery          1.4          1.4          1.4          1.4          1.4          1.3          1.4          0.0      0.7
+to_sql_select_in_subquery             1.7          1.7          1.7          1.7          1.7          1.7          1.7          0.0      1.1
+to_sql_nested_insert                  1.3          1.3          1.3          1.4          1.5          1.3          1.5          0.1      5.1
+to_sql_nested_update                  0.9          0.9          0.9          0.9          0.9          0.9          0.9          0.0      1.0
 
 ruprizzle (rusqlite)
 Operation                            mean       median          p50          p95          p99          min          max        stdev      CV%
 ----------------------------------------------------------------------------------------------------------------------------------
-select_by_pk                          3.3          3.1          3.1          4.2          4.8          3.1          4.9          0.6     16.5
-find_many_1000                      388.0        386.3        386.3        412.1        412.7        355.5        412.8         19.9      5.1
-find_filtered_ordered               572.7        565.4        565.4        615.6        623.2        540.9        625.1         26.8      4.7
-find_filtered_paginated             301.6        300.0        300.0        312.5        315.4        287.0        316.1          8.3      2.8
-find_in_list                         30.9         30.0         30.0         35.9         36.6         25.7         36.8          3.6     11.6
-find_complex_filter                 164.7        162.1        162.1        176.9        177.4        156.8        177.5          7.3      4.4
-count_filtered                       20.6         20.3         20.3         22.1         22.3         19.5         22.4          0.9      4.3
-exists_filtered                       2.7          2.7          2.7          2.9          3.0          2.6          3.0          0.1      4.2
-include_posts                      7525.6       7553.3       7553.3       7988.4       8073.0       7049.9       8094.2        329.8      4.4
-include_author                     7208.9       7122.6       7122.6       7666.4       7741.9       6957.1       7760.8        264.4      3.7
-include_posts_and_comments        59211.7      59759.2      59759.2      62396.5      62404.5      55554.8      62406.5       2476.4      4.2
-include_posts_with_tags           28384.7      28362.6      28362.6      31429.1      31466.2      25813.7      31475.5       2362.5      8.3
-find_popular_posts                 1265.8       1266.3       1266.3       1306.7       1308.0       1227.4       1308.3         26.6      2.1
-prepared_select_by_pk                 2.5          2.3          2.3          3.0          3.1          2.3          3.1          0.3     11.6
-stream_find_many_1000               723.5        705.6        705.6        828.5        896.6        673.5        913.6         68.4      9.5
-bulk_insert_1000                   1397.1       1383.1       1383.1       1479.4       1513.8       1309.2       1522.4         54.4      3.9
-to_sql_select_by_pk                   0.7          0.7          0.7          0.8          0.8          0.7          0.9          0.0      5.6
-to_sql_select_filter_order            1.7          1.7          1.7          1.8          1.9          1.7          1.9          0.1      3.7
-to_sql_select_in_list                 2.5          2.5          2.5          2.7          2.7          2.4          2.7          0.1      3.4
-to_sql_select_complex_filter          2.0          2.0          2.0          2.1          2.1          2.0          2.1          0.1      2.7
-to_sql_select_paginated               1.7          1.7          1.7          1.8          1.8          1.6          1.8          0.1      3.1
-to_sql_prepared_select_by_pk          0.7          0.7          0.7          0.8          0.8          0.7          0.8          0.0      5.7
-prepared_rebind_select_by_pk          0.0          0.0          0.0          0.0          0.0          0.0          0.0          0.0      3.7
-to_sql_conditional_filter             1.0          1.0          1.0          1.0          1.0          1.0          1.0          0.0      1.8
-to_sql_select_with_cte                1.9          1.9          1.9          2.0          2.0          1.9          2.0          0.0      2.3
-to_sql_select_with_recursive_cte          2.9          2.8          2.8          3.2          3.3          2.8          3.3          0.1      4.9
-to_sql_set_union                      1.6          1.6          1.6          1.7          1.7          1.5          1.7          0.1      3.9
-to_sql_select_with_join               1.0          1.0          1.0          1.1          1.1          1.0          1.1          0.0      1.3
-to_sql_select_exists_subquery          1.3          1.3          1.3          1.4          1.4          1.3          1.4          0.0      2.4
-to_sql_select_in_subquery             1.7          1.7          1.7          1.8          1.8          1.6          1.8          0.1      3.4
-to_sql_nested_insert                  1.4          1.4          1.4          1.5          1.6          1.3          1.6          0.1      5.0
-to_sql_nested_update                  1.0          1.0          1.0          1.0          1.0          0.9          1.0          0.0      2.3
+select_by_pk                         17.1         15.9         15.9         24.1         28.5         14.5         29.5          4.5     26.1
+find_many_1000                      428.2        423.9        423.9        481.3        506.0        397.5        512.1         33.0      7.7
+find_filtered_ordered               603.9        600.7        600.7        647.0        651.4        567.5        652.4         29.7      4.9
+find_filtered_paginated             343.6        344.2        344.2        365.5        367.1        317.2        367.6         18.1      5.3
+find_in_list                         61.0         61.9         61.9         84.9         98.1         39.8        101.4         16.7     27.4
+find_complex_filter                 209.0        202.1        202.1        240.8        249.4        187.3        251.5         20.1      9.6
+count_filtered                       44.1         48.2         48.2         57.4         59.7         29.8         60.3         11.2     25.4
+exists_filtered                      24.9         28.9         28.9         35.9         37.5         12.8         37.9          9.5     38.2
+include_posts                      7438.3       7424.7       7424.7       7620.3       7654.1       7267.3       7662.5        124.5      1.7
+include_author                     7372.7       7356.8       7356.8       7582.7       7629.7       7182.2       7641.5        131.1      1.8
+include_posts_and_comments        54506.8      54392.2      54392.2      55810.2      55937.9      52532.1      55969.8        988.1      1.8
+include_posts_with_tags           26258.6      26061.8      26061.8      27199.3      27386.2      25477.5      27432.9        615.6      2.3
+find_popular_posts                 1330.5       1322.1       1322.1       1384.8       1401.9       1285.0       1406.2         35.8      2.7
+prepared_select_by_pk                22.8         17.4         17.4         39.8         41.0         12.9         41.2         11.1     48.6
+stream_find_many_1000               872.6        851.8        851.8        986.2        995.2        790.4        997.4         66.5      7.6
+bulk_insert_1000                   1494.8       1447.8       1447.8       1638.8       1644.9       1406.6       1646.4         93.0      6.2
+to_sql_select_by_pk                   0.8          0.8          0.8          0.8          0.8          0.8          0.8          0.0      2.5
+to_sql_select_filter_order            1.7          1.7          1.7          1.8          1.8          1.7          1.8          0.0      0.8
+to_sql_select_in_list                 2.8          2.7          2.7          2.9          2.9          2.7          2.9          0.1      3.0
+to_sql_select_complex_filter          2.2          2.2          2.2          2.2          2.2          2.2          2.2          0.0      1.0
+to_sql_select_paginated               1.7          1.7          1.7          1.8          1.8          1.7          1.8          0.0      1.3
+to_sql_prepared_select_by_pk          0.8          0.8          0.8          0.8          0.8          0.8          0.8          0.0      1.2
+prepared_rebind_select_by_pk          0.0          0.0          0.0          0.0          0.0          0.0          0.0          0.0      0.2
+to_sql_conditional_filter             1.0          1.0          1.0          1.1          1.1          1.0          1.1          0.0      2.1
+to_sql_select_with_cte                1.9          1.9          1.9          2.0          2.0          1.9          2.0          0.0      1.3
+to_sql_select_with_recursive_cte          3.0          3.0          3.0          3.0          3.0          2.9          3.0          0.0      0.7
+to_sql_set_union                      1.5          1.5          1.5          1.6          1.6          1.5          1.6          0.0      1.8
+to_sql_select_with_join               1.0          1.0          1.0          1.0          1.1          1.0          1.1          0.0      2.2
+to_sql_select_exists_subquery          1.4          1.4          1.4          1.4          1.4          1.3          1.4          0.0      1.9
+to_sql_select_in_subquery             1.7          1.7          1.7          1.8          1.8          1.7          1.8          0.0      2.0
+to_sql_nested_insert                  1.3          1.3          1.3          1.3          1.4          1.3          1.4          0.0      2.4
+to_sql_nested_update                  0.9          0.9          0.9          0.9          0.9          0.9          0.9          0.0      1.2
 
 prax
 Operation                            mean       median          p50          p95          p99          min          max        stdev      CV%
 ----------------------------------------------------------------------------------------------------------------------------------
-select_by_pk                         20.6         17.9         17.9         29.2         31.6         17.5         32.2          5.0     24.2
-find_many_1000                      745.3        741.9        741.9        796.4        799.2        709.6        799.9         31.0      4.2
-find_filtered_ordered               913.4        925.6        925.6        958.6        965.9        820.2        967.7         43.1      4.7
-find_filtered_paginated             367.7        361.7        361.7        399.1        406.1        352.8        407.8         17.6      4.8
-find_in_list                        101.1         98.8         98.8        135.8        149.3         65.1        152.6         22.3     22.1
-find_complex_filter                 251.1        251.8        251.8        286.9        297.7        212.3        300.4         26.4     10.5
-count_filtered                       44.4         44.4         44.4         53.9         55.9         36.6         56.3          6.5     14.6
-exists_filtered                      24.0         22.1         22.1         33.7         34.4         15.3         34.6          7.4     31.0
-include_posts                     10669.6      10741.2      10741.2      11155.8      11317.6      10212.1      11358.0        347.1      3.3
-include_author                     8835.3       8779.8       8779.8       9426.8       9687.6       8461.5       9752.8        375.4      4.2
-include_posts_and_comments        42373.4      41534.5      41534.5      45976.4      47708.8      41312.0      48141.8       2111.3      5.0
-include_posts_with_tags           24934.8      24896.2      24896.2      25620.0      25719.9      23760.5      25744.9        559.8      2.2
-find_popular_posts                 2051.4       2058.7       2058.7       2149.4       2172.3       1954.2       2178.0         71.2      3.5
-prepared_select_by_pk                 4.9          4.9          4.9          5.7          5.7          3.8          5.7          0.7     14.2
-stream_find_many_1000                54.6         57.1         57.1         61.6         61.8         44.9         61.8          6.8     12.5
-bulk_insert_1000                   1075.8       1059.0       1059.0       1174.1       1177.2        969.6       1178.0         71.8      6.7
-to_sql_select_by_pk                   0.4          0.4          0.4          0.4          0.4          0.4          0.4          0.0      1.9
-to_sql_select_filter_order            1.1          1.1          1.1          1.1          1.1          1.1          1.1          0.0      1.3
-to_sql_select_in_list                 4.3          4.3          4.3          4.4          4.4          4.3          4.4          0.0      1.0
-to_sql_select_complex_filter          1.5          1.5          1.5          1.5          1.5          1.5          1.5          0.0      1.3
-to_sql_select_paginated               1.1          1.1          1.1          1.1          1.1          1.0          1.1          0.0      1.4
-to_sql_prepared_select_by_pk          0.4          0.4          0.4          0.4          0.4          0.4          0.4          0.0      1.4
-prepared_rebind_select_by_pk          0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      1.8
-to_sql_conditional_filter             0.4          0.4          0.4          0.4          0.4          0.4          0.4          0.0      2.8
-to_sql_select_with_cte                0.8          0.8          0.8          0.8          0.8          0.8          0.8          0.0      1.4
+select_by_pk                         20.8         17.3         17.3         33.9         34.4         16.2         34.5          7.0     33.6
+find_many_1000                      708.3        711.6        711.6        725.5        732.1        671.7        733.7         15.8      2.2
+find_filtered_ordered               900.3        905.3        905.3        935.4        938.5        847.5        939.2         30.4      3.4
+find_filtered_paginated             354.1        351.8        351.8        369.7        372.7        338.9        373.5         11.7      3.3
+find_in_list                         88.9         87.9         87.9        103.7        103.8         77.0        103.9          9.7     10.9
+find_complex_filter                 225.4        220.9        220.9        249.6        259.9        209.3        262.5         14.8      6.6
+count_filtered                       39.2         37.0         37.0         52.4         55.0         32.2         55.6          7.5     19.2
+exists_filtered                      21.2         18.7         18.7         33.6         34.6         15.5         34.8          7.1     33.4
+include_posts                     10747.6      10695.6      10695.6      11132.1      11369.7      10487.2      11429.1        254.8      2.4
+include_author                     8900.6       8877.5       8877.5       9105.7       9117.8       8720.2       9120.9        135.2      1.5
+include_posts_and_comments        42363.5      42193.9      42193.9      43690.8      43836.9      41409.7      43873.5        814.8      1.9
+include_posts_with_tags           25554.3      25429.5      25429.5      26240.0      26379.1      24856.1      26413.9        438.9      1.7
+find_popular_posts                 1982.4       1990.6       1990.6       2058.7       2062.3       1887.6       2063.2         63.3      3.2
+prepared_select_by_pk                 5.0          4.1          4.1          7.9          8.3          3.3          8.4          1.8     35.8
+stream_find_many_1000                50.4         51.5         51.5         55.9         56.5         42.2         56.7          4.5      8.9
+bulk_insert_1000                   1104.4       1121.7       1121.7       1158.2       1163.6        982.1       1164.9         54.5      4.9
+to_sql_select_by_pk                   0.4          0.4          0.4          0.5          0.5          0.4          0.5          0.0      3.3
+to_sql_select_filter_order            1.1          1.1          1.1          1.1          1.2          1.1          1.2          0.0      2.8
+to_sql_select_in_list                 4.4          4.4          4.4          4.5          4.6          4.3          4.6          0.1      1.9
+to_sql_select_complex_filter          1.5          1.5          1.5          1.6          1.6          1.5          1.6          0.0      1.2
+to_sql_select_paginated               1.1          1.1          1.1          1.2          1.2          1.1          1.2          0.0      4.2
+to_sql_prepared_select_by_pk          0.4          0.4          0.4          0.5          0.5          0.4          0.6          0.0      8.8
+prepared_rebind_select_by_pk          0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      9.5
+to_sql_conditional_filter             0.4          0.4          0.4          0.4          0.4          0.4          0.4          0.0      1.8
+to_sql_select_with_cte                0.8          0.8          0.8          0.8          0.8          0.8          0.8          0.0      1.9
 to_sql_select_with_recursive_cte          0.5          0.5          0.5          0.5          0.5          0.5          0.5          0.0      1.6
-to_sql_set_union                      0.9          0.9          0.9          0.9          0.9          0.8          0.9          0.0      2.0
-to_sql_select_with_join               0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      3.0
-to_sql_select_exists_subquery          0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      1.8
-to_sql_select_in_subquery             0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      2.2
-to_sql_nested_insert                  0.4          0.4          0.4          0.4          0.4          0.4          0.4          0.0      2.9
-to_sql_nested_update                  0.3          0.3          0.3          0.3          0.3          0.3          0.3          0.0      1.6
+to_sql_set_union                      0.9          0.9          0.9          0.9          0.9          0.8          0.9          0.0      1.4
+to_sql_select_with_join               0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      2.7
+to_sql_select_exists_subquery          0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      4.0
+to_sql_select_in_subquery             0.1          0.1          0.1          0.1          0.2          0.1          0.2          0.0      4.5
+to_sql_nested_insert                  0.4          0.4          0.4          0.4          0.4          0.4          0.4          0.0      2.6
+to_sql_nested_update                  0.3          0.3          0.3          0.3          0.3          0.3          0.3          0.0      2.3
 
 sea-orm
 Operation                            mean       median          p50          p95          p99          min          max        stdev      CV%
 ----------------------------------------------------------------------------------------------------------------------------------
-select_by_pk                         67.6         66.8         66.8         76.6         77.8         58.4         78.1          6.3      9.3
-find_many_1000                     1580.5       1559.1       1559.1       1702.9       1735.8       1456.4       1744.0         81.1      5.1
-find_filtered_ordered              1617.9       1603.9       1603.9       1708.6       1709.1       1456.9       1709.2         85.8      5.3
-find_filtered_paginated             450.8        455.4        455.4        470.4        471.7        415.4        472.0         16.8      3.7
-find_in_list                        129.6        130.7        130.7        133.7        134.3        121.4        134.4          4.0      3.1
-find_complex_filter                 339.4        340.4        340.4        357.3        358.7        306.7        359.1         15.7      4.6
-count_filtered                       90.3         91.3         91.3         97.2         97.8         78.8         97.9          5.9      6.5
-exists_filtered                      70.6         70.0         70.0         82.6         86.5         53.0         87.5          8.7     12.3
-include_posts                     21301.6      20856.5      20856.5      23064.1      23114.6      20054.5      23127.2       1097.1      5.2
-include_author                    20758.7      20716.5      20716.5      22161.9      22405.7      18934.0      22466.7       1116.2      5.4
-include_posts_and_comments       115212.8     114364.3     114364.3     121121.6     121292.5     109885.6     121335.3       3827.6      3.3
-include_posts_with_tags           55469.7      54784.9      54784.9      59155.1      59232.6      52266.1      59251.9       2646.3      4.8
-find_popular_posts                 1669.3       1671.5       1671.5       1698.5       1699.4       1636.2       1699.7         23.2      1.4
-prepared_select_by_pk                81.7         84.7         84.7         93.2         95.1         70.8         95.6          8.6     10.6
-stream_find_many_1000              1806.5       1807.1       1807.1       1998.5       2012.5       1567.9       2016.0        138.8      7.7
-bulk_insert_1000                   6154.2       6027.3       6027.3       6850.5       6925.5       5488.7       6944.2        477.6      7.8
-to_sql_select_by_pk                   7.6          7.6          7.6          8.0          8.0          7.3          8.1          0.2      2.8
-to_sql_select_filter_order           12.3         12.3         12.3         12.6         12.7         11.9         12.8          0.2      1.9
-to_sql_select_in_list                26.5         25.8         25.8         30.4         31.3         24.4         31.5          2.2      8.2
-to_sql_select_complex_filter         14.4         14.3         14.3         14.9         14.9         14.0         14.9          0.3      2.4
-to_sql_select_paginated              11.8         11.8         11.8         12.0         12.1         11.6         12.1          0.2      1.3
-to_sql_prepared_select_by_pk          2.7          2.7          2.7          2.9          2.9          2.6          2.9          0.1      2.9
-prepared_rebind_select_by_pk          0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      2.9
-to_sql_conditional_filter             9.0          9.1          9.1          9.9         10.2          8.1         10.3          0.6      6.8
-to_sql_select_with_cte               18.8         19.1         19.1         19.5         19.6         15.7         19.7          1.1      5.9
-to_sql_select_with_recursive_cte         25.3         25.6         25.6         26.2         26.4         21.1         26.5          1.5      5.9
-to_sql_set_union                     17.0         17.1         17.1         17.8         18.2         15.1         18.3          0.8      4.6
-to_sql_select_with_join              11.3         11.4         11.4         11.7         11.8         10.1         11.8          0.5      4.0
-to_sql_select_exists_subquery         17.8         18.0         18.0         18.3         18.4         15.9         18.4          0.7      3.8
-to_sql_select_in_subquery            13.0         13.1         13.1         13.6         13.8         11.0         13.9          0.7      5.7
-to_sql_nested_insert                  0.0          0.0          0.0          0.0          0.0          0.0          0.0          0.0      7.5
-to_sql_nested_update                  0.0          0.0          0.0          0.0          0.0          0.0          0.0          0.0      8.7
+select_by_pk                         69.2         66.4         66.4         84.2         87.4         55.3         88.3          9.9     14.3
+find_many_1000                     1572.0       1585.8       1585.8       1690.8       1699.3       1428.3       1701.4         91.4      5.8
+find_filtered_ordered              1640.3       1649.0       1649.0       1806.1       1848.9       1456.4       1859.6        130.0      7.9
+find_filtered_paginated             445.7        439.6        439.6        485.8        486.3        407.6        486.4         28.1      6.3
+find_in_list                        134.8        133.5        133.5        154.4        161.1        120.9        162.8         13.3      9.8
+find_complex_filter                 334.4        338.6        338.6        368.6        374.6        301.8        376.1         23.9      7.1
+count_filtered                       85.3         77.6         77.6        106.5        108.5         68.7        109.0         15.0     17.5
+exists_filtered                      67.2         63.3         63.3         89.2         91.1         48.0         91.5         14.9     22.2
+include_posts                     20622.0      20500.2      20500.2      22384.3      22773.0      18787.6      22870.2       1247.6      6.0
+include_author                    20625.6      20579.1      20579.1      22882.4      23514.6      18349.2      23672.7       1645.9      8.0
+include_posts_and_comments       114877.5     112697.6     112697.6     127488.2     127925.8     105369.2     128035.2       7662.6      6.7
+include_posts_with_tags           56899.8      55434.8      55434.8      66390.1      71198.0      51989.6      72400.0       6019.3     10.6
+find_popular_posts                 1658.7       1676.3       1676.3       1731.1       1731.5       1541.7       1731.6         69.7      4.2
+prepared_select_by_pk                64.6         60.0         60.0         81.5         84.6         56.1         85.4          9.7     15.1
+stream_find_many_1000              1916.8       1801.2       1801.2       2570.5       2592.3       1583.9       2597.8        368.2     19.2
+bulk_insert_1000                   5593.8       5558.3       5558.3       6052.4       6086.7       4899.3       6095.3        378.3      6.8
+to_sql_select_by_pk                   7.4          7.4          7.4          7.6          7.6          7.3          7.7          0.1      1.3
+to_sql_select_filter_order           12.1         12.2         12.2         12.2         12.2         11.9         12.2          0.1      0.8
+to_sql_select_in_list                26.2         25.0         25.0         29.2         29.4         24.5         29.5          2.0      7.7
+to_sql_select_complex_filter         13.9         13.9         13.9         14.0         14.0         13.7         14.0          0.1      0.6
+to_sql_select_paginated              11.8         11.7         11.7         12.0         12.1         11.6         12.1          0.2      1.3
+to_sql_prepared_select_by_pk          2.7          2.7          2.7          2.7          2.7          2.6          2.7          0.0      1.3
+prepared_rebind_select_by_pk          0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      2.3
+to_sql_conditional_filter             8.6          8.4          8.4          9.5          9.5          8.2          9.6          0.5      5.5
+to_sql_select_with_cte               17.2         16.4         16.4         19.3         19.3         15.2         19.3          1.9     10.9
+to_sql_select_with_recursive_cte         22.8         21.5         21.5         25.7         25.9         20.4         25.9          2.4     10.6
+to_sql_set_union                     15.4         14.4         14.4         17.3         17.4         13.9         17.4          1.6     10.5
+to_sql_select_with_join              10.3          9.7          9.7         11.6         11.7          9.2         11.7          1.1     10.5
+to_sql_select_exists_subquery         16.3         15.1         15.1         18.5         18.5         14.7         18.5          1.7     10.6
+to_sql_select_in_subquery            11.7         11.2         11.2         13.0         13.0         10.3         13.0          1.2     10.0
+to_sql_nested_insert                  0.0          0.0          0.0          0.0          0.0          0.0          0.0          0.0     12.1
+to_sql_nested_update                  0.0          0.0          0.0          0.0          0.0          0.0          0.0          0.0     15.6
 
 diesel
 Operation                            mean       median          p50          p95          p99          min          max        stdev      CV%
 ----------------------------------------------------------------------------------------------------------------------------------
-select_by_pk                         10.0          9.9          9.9         10.5         10.5          9.5         10.5          0.4      3.6
-find_many_1000                      306.9        305.4        305.4        327.2        337.4        293.5        340.0         13.2      4.3
-find_filtered_ordered               427.5        425.3        425.3        442.2        444.6        410.3        445.2         11.3      2.6
-find_filtered_paginated             308.5        307.9        307.9        323.1        329.3        297.7        330.9          9.4      3.1
-find_in_list                         39.7         39.6         39.6         43.0         43.4         36.8         43.5          2.3      5.8
-find_complex_filter                 165.7        164.2        164.2        174.6        175.9        158.5        176.2          6.2      3.7
-count_filtered                       26.1         25.7         25.7         27.9         28.3         25.1         28.4          1.1      4.4
-exists_filtered                       9.6          9.6          9.6          9.7          9.8          9.3          9.8          0.1      1.5
-include_posts                      3644.4       3627.0       3627.0       3788.3       3814.2       3529.5       3820.6         96.9      2.7
-include_author                     3295.3       3285.4       3285.4       3371.5       3375.9       3225.5       3377.1         49.8      1.5
-include_posts_and_comments        20744.5      20605.2      20605.2      21411.6      21432.3      20095.9      21437.5        427.7      2.1
-include_posts_with_tags            8126.4       8156.6       8156.6       8223.9       8242.2       7935.4       8246.8         94.3      1.2
-find_popular_posts                 1282.4       1275.6       1275.6       1315.5       1325.1       1262.4       1327.5         20.2      1.6
-prepared_select_by_pk                10.0         10.0         10.0         10.4         10.5          9.6         10.5          0.3      3.4
-stream_find_many_1000               227.5        225.6        225.6        236.6        237.3        222.9        237.5          5.2      2.3
-bulk_insert_1000                   6670.8       6689.7       6689.7       6974.8       6985.6       6308.8       6988.3        232.2      3.5
-to_sql_select_by_pk                   0.7          0.7          0.7          0.7          0.8          0.7          0.8          0.0      2.5
-to_sql_select_filter_order            1.0          1.0          1.0          1.0          1.0          1.0          1.0          0.0      1.2
-to_sql_select_in_list                 2.7          2.7          2.7          2.8          2.8          2.7          2.8          0.0      1.1
-to_sql_select_complex_filter          1.1          1.1          1.1          1.1          1.2          1.1          1.2          0.0      1.6
-to_sql_select_paginated               1.0          1.0          1.0          1.0          1.0          0.9          1.0          0.0      1.2
-to_sql_prepared_select_by_pk          0.8          0.8          0.8          0.8          0.8          0.7          0.8          0.0      1.7
-prepared_rebind_select_by_pk          0.2          0.2          0.2          0.2          0.2          0.2          0.2          0.0      3.1
-to_sql_conditional_filter             0.8          0.8          0.8          0.9          0.9          0.8          0.9          0.0      1.3
-to_sql_select_with_cte                0.2          0.2          0.2          0.2          0.2          0.2          0.2          0.0      2.4
-to_sql_select_with_recursive_cte          0.2          0.2          0.2          0.3          0.3          0.2          0.3          0.0      2.5
-to_sql_set_union                      1.1          1.1          1.1          1.2          1.2          1.1          1.2          0.0      1.9
-to_sql_select_with_join               1.1          1.1          1.1          1.1          1.2          1.1          1.2          0.0      1.5
-to_sql_select_exists_subquery          1.1          1.1          1.1          1.1          1.1          1.1          1.1          0.0      1.7
-to_sql_select_in_subquery             0.8          0.8          0.8          0.9          0.9          0.8          0.9          0.0      1.7
-to_sql_nested_insert                  0.6          0.6          0.6          0.6          0.6          0.5          0.6          0.0      2.2
-to_sql_nested_update                  0.3          0.3          0.3          0.3          0.3          0.3          0.3          0.0      2.8
+select_by_pk                         10.0          9.8          9.8         11.1         11.4          9.5         11.4          0.6      6.3
+find_many_1000                      302.8        302.0        302.0        323.3        325.5        284.2        326.0         12.8      4.2
+find_filtered_ordered               432.6        431.7        431.7        452.4        453.6        412.2        453.9         15.9      3.7
+find_filtered_paginated             296.4        296.6        296.6        311.7        312.4        285.3        312.5          9.3      3.1
+find_in_list                         40.7         38.6         38.6         46.1         46.1         37.0         46.1          4.0      9.7
+find_complex_filter                 163.7        162.2        162.2        174.6        178.0        156.0        178.8          6.9      4.2
+count_filtered                       26.5         25.8         25.8         30.7         33.0         25.0         33.6          2.6      9.8
+exists_filtered                      10.1          9.5          9.5         11.6         11.9          9.3         11.9          1.0      9.6
+include_posts                      3667.4       3675.4       3675.4       3796.8       3797.2       3516.5       3797.3        106.6      2.9
+include_author                     3346.9       3322.5       3322.5       3488.2       3545.0       3253.6       3559.2         88.7      2.7
+include_posts_and_comments        20772.9      20716.2      20716.2      21332.6      21365.6      20182.2      21373.9        388.8      1.9
+include_posts_with_tags            8178.2       8213.0       8213.0       8454.9       8501.8       7812.2       8513.5        205.1      2.5
+find_popular_posts                 1251.5       1252.8       1252.8       1285.9       1293.4       1224.4       1295.3         21.6      1.7
+prepared_select_by_pk                10.0          9.9          9.9         10.5         10.6          9.6         10.6          0.3      3.3
+stream_find_many_1000               234.0        228.8        228.8        250.7        251.5        220.2        251.7         12.2      5.2
+bulk_insert_1000                   7152.3       6933.3       6933.3       8256.6       8788.7       6668.6       8921.7        672.3      9.4
+to_sql_select_by_pk                   0.9          0.9          0.9          0.9          0.9          0.9          0.9          0.0      1.4
+to_sql_select_filter_order            1.2          1.2          1.2          1.2          1.2          1.2          1.2          0.0      1.7
+to_sql_select_in_list                 3.2          3.2          3.2          3.3          3.3          3.1          3.3          0.1      1.8
+to_sql_select_complex_filter          1.5          1.5          1.5          1.5          1.5          1.5          1.5          0.0      1.8
+to_sql_select_paginated               1.2          1.2          1.2          1.2          1.3          1.2          1.3          0.0      2.1
+to_sql_prepared_select_by_pk          0.9          0.9          0.9          1.0          1.0          0.9          1.0          0.0      1.9
+prepared_rebind_select_by_pk          0.7          0.7          0.7          0.7          0.7          0.5          0.7          0.0      6.8
+to_sql_conditional_filter             1.1          1.1          1.1          1.1          1.1          1.0          1.1          0.0      2.0
+to_sql_select_with_cte                0.4          0.4          0.4          0.4          0.4          0.4          0.4          0.0      1.8
+to_sql_select_with_recursive_cte          0.4          0.4          0.4          0.4          0.4          0.4          0.4          0.0      0.6
+to_sql_set_union                      1.4          1.4          1.4          1.4          1.4          1.3          1.4          0.0      2.0
+to_sql_select_with_join               1.4          1.4          1.4          1.4          1.4          1.3          1.4          0.0      1.7
+to_sql_select_exists_subquery          1.3          1.3          1.3          1.3          1.3          1.3          1.3          0.0      1.7
+to_sql_select_in_subquery             1.0          1.0          1.0          1.0          1.0          1.0          1.0          0.0      1.7
+to_sql_nested_insert                  0.7          0.7          0.7          0.8          0.8          0.7          0.8          0.0      1.5
+to_sql_nested_update                  0.4          0.4          0.4          0.5          0.5          0.4          0.5          0.0      2.6
+
+turso
+Operation                            mean       median          p50          p95          p99          min          max        stdev      CV%
+----------------------------------------------------------------------------------------------------------------------------------
+select_by_pk                          1.7          1.7          1.7          1.9          1.9          1.6          1.9          0.1      5.4
+find_many_1000                      250.3        248.3        248.3        259.9        260.0        243.2        260.0          6.2      2.5
+find_filtered_ordered               411.4        407.0        407.0        428.0        429.3        399.9        429.6          9.9      2.4
+find_filtered_paginated             144.2        143.8        143.8        150.0        151.3        140.5        151.6          3.3      2.3
+find_in_list                         32.6         32.3         32.3         34.0         34.7         31.9         34.9          0.9      2.7
+find_complex_filter                 164.5        163.9        163.9        171.3        172.3        160.3        172.5          3.9      2.4
+count_filtered                       28.1         28.0         28.0         30.2         30.3         25.8         30.3          1.7      6.2
+exists_filtered                       7.0          6.7          6.7          8.2          8.4          6.5          8.5          0.7      9.4
+include_posts                      1866.6       1872.7       1872.7       1915.7       1921.7       1806.1       1923.2         39.9      2.1
+prepared_select_by_pk                 1.7          1.6          1.6          1.9          1.9          1.6          1.9          0.1      5.9
+bulk_insert_1000                   2369.6       2337.8       2337.8       2659.6       2801.3       2184.4       2836.8        187.9      7.9
 
 prisma
 Operation                            mean       median          p50          p95          p99          min          max        stdev      CV%
 ----------------------------------------------------------------------------------------------------------------------------------
-select_by_pk                        173.9        173.1        173.1        190.9        192.5        156.1        192.9         12.0      6.9
-find_many_1000                     2826.2       2820.7       2820.7       2871.6       2875.2       2784.0       2876.1         29.3      1.0
-find_filtered_ordered              3224.4       3225.3       3225.3       3271.5       3280.5       3157.1       3282.7         36.4      1.1
-find_filtered_paginated             632.5        629.8        629.8        680.2        681.8        581.8        682.2         37.2      5.9
-find_in_list                        407.1        404.2        404.2        448.5        453.0        361.1        454.2         26.9      6.6
-find_complex_filter                 785.5        774.0        774.0        830.8        844.6        743.9        848.0         31.3      4.0
-count_filtered                      176.4        170.1        170.1        213.2        219.9        154.7        221.6         22.4     12.7
-exists_filtered                     152.0        151.4        151.4        188.5        196.9        125.8        199.0         23.4     15.4
-include_posts                     40899.8      40867.0      40867.0      41946.9      41998.3      39611.8      42011.2        769.4      1.9
-include_author                    79219.7      78985.7      78985.7      80565.1      80762.1      78326.6      80811.4        874.0      1.1
-include_posts_and_comments       251638.8     251942.4     251942.4     252890.6     253149.7     249275.2     253214.5       1089.6      0.4
-include_posts_with_tags          274828.0     280121.6     280121.6     293389.6     294892.9     249889.6     295268.7      15935.2      5.8
-find_popular_posts                 2798.6       2805.2       2805.2       2882.5       2914.1       2691.6       2922.0         62.6      2.2
-prepared_select_by_pk               187.5        194.2        194.2        200.2        200.9        165.2        201.1         14.5      7.7
-stream_find_many_1000              3128.7       3290.1       3290.1       3436.6       3453.2       2681.7       3457.4        318.1     10.2
-bulk_insert_1000                  14112.5      14142.5      14142.5      14747.5      14775.3      13152.8      14782.3        541.3      3.8
-to_sql_select_by_pk                   0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      7.4
-to_sql_select_filter_order            0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      3.3
+select_by_pk                        178.4        176.9        176.9        195.5        202.8        166.7        204.7         10.6      6.0
+find_many_1000                     2817.2       2820.8       2820.8       2854.9       2864.8       2774.0       2867.2         28.3      1.0
+find_filtered_ordered              3280.0       3276.8       3276.8       3328.9       3344.4       3227.8       3348.2         33.8      1.0
+find_filtered_paginated             638.1        639.1        639.1        672.8        674.2        601.0        674.6         22.3      3.5
+find_in_list                        412.5        414.2        414.2        425.8        426.2        388.6        426.3         11.8      2.9
+find_complex_filter                 772.7        771.2        771.2        800.6        808.2        743.9        810.1         19.6      2.5
+count_filtered                      177.8        176.8        176.8        194.1        194.5        161.8        194.6         10.4      5.8
+exists_filtered                     154.7        155.1        155.1        176.0        178.9        132.7        179.6         14.9      9.6
+include_posts                     41361.7      41228.4      41228.4      42268.5      42399.5      40087.8      42432.3        711.4      1.7
+include_author                    80591.4      80334.1      80334.1      82641.4      82799.2      78852.7      82838.7       1445.5      1.8
+include_posts_and_comments       255967.6     255597.5     255597.5     261247.0     262580.7     251793.0     262914.2       3289.5      1.3
+include_posts_with_tags          255077.2     254236.9     254236.9     260043.2     261883.4     251859.4     262343.4       3029.1      1.2
+find_popular_posts                 2485.2       2489.2       2489.2       2517.0       2517.8       2451.4       2518.0         25.4      1.0
+prepared_select_by_pk               156.3        150.8        150.8        180.2        186.0        143.3        187.4         13.8      8.8
+stream_find_many_1000              2461.7       2463.2       2463.2       2485.7       2487.7       2421.5       2488.2         21.9      0.9
+bulk_insert_1000                  11588.5      11601.6      11601.6      11730.8      11751.5      11446.2      11756.7        104.3      0.9
+to_sql_select_by_pk                   0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      4.6
+to_sql_select_filter_order            0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      2.7
 to_sql_select_in_list                 0.7          0.7          0.7          0.7          0.7          0.7          0.7          0.0      1.6
-to_sql_select_complex_filter          0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      4.9
-to_sql_select_paginated               0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      3.8
-to_sql_prepared_select_by_pk          0.1          0.1          0.1          0.1          0.1          0.0          0.1          0.0      4.1
-prepared_rebind_select_by_pk          0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      4.5
-to_sql_conditional_filter             0.3          0.3          0.3          0.3          0.3          0.3          0.3          0.0      2.0
-to_sql_select_with_cte                0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      4.4
-to_sql_select_with_recursive_cte          0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      5.6
-to_sql_set_union                      0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      3.9
-to_sql_select_with_join               0.1          0.1          0.1          0.1          0.1          0.0          0.1          0.0      4.1
-to_sql_select_exists_subquery          0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      4.5
-to_sql_select_in_subquery             0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      4.5
-to_sql_nested_insert                  0.1          0.1          0.1          0.1          0.1          0.0          0.1          0.0      2.6
-to_sql_nested_update                  0.1          0.1          0.1          0.1          0.1          0.0          0.1          0.0      8.2
+to_sql_select_complex_filter          0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      4.0
+to_sql_select_paginated               0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      6.0
+to_sql_prepared_select_by_pk          0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      6.3
+prepared_rebind_select_by_pk          0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      4.3
+to_sql_conditional_filter             0.3          0.3          0.3          0.3          0.3          0.3          0.3          0.0      1.9
+to_sql_select_with_cte                0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      3.8
+to_sql_select_with_recursive_cte          0.0          0.0          0.0          0.1          0.1          0.0          0.1          0.0      3.6
+to_sql_set_union                      0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      5.3
+to_sql_select_with_join               0.0          0.0          0.0          0.1          0.1          0.0          0.1          0.0      6.1
+to_sql_select_exists_subquery          0.0          0.0          0.0          0.1          0.1          0.0          0.1          0.0      3.9
+to_sql_select_in_subquery             0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0      5.2
+to_sql_nested_insert                  0.0          0.0          0.0          0.1          0.1          0.0          0.1          0.0      3.5
+to_sql_nested_update                  0.0          0.0          0.0          0.1          0.1          0.0          0.1          0.0      4.2
 
 drizzle
 Operation                            mean       median          p50          p95          p99          min          max        stdev      CV%
 ----------------------------------------------------------------------------------------------------------------------------------
-select_by_pk                         43.1         39.0         39.0         60.8         61.5         37.3         61.6          9.4     21.8
-find_many_1000                      422.8        409.9        409.9        489.4        502.7        388.5        506.0         36.2      8.6
-find_filtered_ordered               530.1        504.7        504.7        650.6        653.3        484.4        654.0         63.9     12.1
-find_filtered_paginated             368.2        357.0        357.0        423.3        426.9        327.8        427.7         33.1      9.0
-find_in_list                        103.9         99.0         99.0        122.1        124.5         95.5        125.1         10.5     10.2
-find_complex_filter                 231.2        228.6        228.6        270.0        274.2        207.9        275.2         22.7      9.8
-count_filtered                       51.3         45.8         45.8         73.5         75.6         43.7         76.1         11.8     23.0
-exists_filtered                      47.7         41.6         41.6         70.6         72.1         38.9         72.5         12.4     25.9
-include_posts                    194279.2     188946.9     188946.9     217293.9     217930.6     185458.6     218089.7      12199.7      6.3
-include_author                    17465.3      16595.5      16595.5      21436.1      21695.4      16139.6      21760.2       2091.7     12.0
-include_posts_and_comments      9591104.1    9214149.0    9214149.0   10623184.4   10632700.4    9128106.5   10635079.5     662544.5      6.9
-include_posts_with_tags           39353.9      37234.5      37234.5      46839.2      47107.3      35837.2      47174.3       4307.1     10.9
-find_popular_posts                 5849.8       5655.4       5655.4       6627.8       6631.2       5548.5       6632.1        415.7      7.1
-prepared_select_by_pk                17.6         14.9         14.9         26.5         26.5         14.4         26.5          4.9     27.9
-stream_find_many_1000               348.5        327.0        327.0        427.6        441.9        314.0        445.5         44.4     12.7
-bulk_insert_1000                   8878.6       9069.6       9069.6       9561.6       9817.4       7816.8       9881.4        592.1      6.7
-to_sql_select_by_pk                  11.8         11.6         11.6         12.6         12.7         11.1         12.8          0.6      4.8
-to_sql_select_filter_order           17.2         17.1         17.1         18.2         18.3         16.1         18.4          0.9      5.1
-to_sql_select_in_list                39.7         39.4         39.4         41.7         42.4         38.1         42.5          1.4      3.4
-to_sql_select_complex_filter         19.8         19.8         19.8         21.2         21.4         18.2         21.4          1.0      5.0
-to_sql_select_paginated              18.7         18.2         18.2         21.4         21.4         17.1         21.4          1.5      8.0
-to_sql_prepared_select_by_pk         12.4         11.9         11.9         14.6         14.6         11.2         14.6          1.2      9.8
-prepared_rebind_select_by_pk          0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0     17.1
-to_sql_conditional_filter            15.7         15.3         15.3         18.4         18.4         14.3         18.4          1.5      9.6
-to_sql_select_with_cte               37.9         36.5         36.5         45.0         45.1         34.5         45.2          3.8     10.1
-to_sql_select_with_recursive_cte          0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0     10.8
-to_sql_set_union                     27.9         27.3         27.3         31.6         32.0         25.4         32.1          2.1      7.6
-to_sql_select_with_join              30.6         30.1         30.1         35.2         35.2         27.7         35.2          2.6      8.5
-to_sql_select_exists_subquery         25.3         24.3         24.3         30.1         30.2         23.0         30.3          2.6     10.3
-to_sql_select_in_subquery            19.7         19.1         19.1         23.2         23.2         17.9         23.2          1.9      9.7
-to_sql_nested_insert                 20.6         20.3         20.3         23.2         23.3         18.9         23.3          1.5      7.2
-to_sql_nested_update                 18.0         17.6         17.6         20.4         20.4         16.5         20.4          1.4      7.8
+select_by_pk                         46.7         39.1         39.1         78.1         90.0         35.1         93.0         17.7     37.8
+find_many_1000                      432.9        418.5        418.5        515.3        525.2        385.1        527.7         46.4     10.7
+find_filtered_ordered               550.9        505.2        505.2        672.5        690.7        461.8        695.3         86.6     15.7
+find_filtered_paginated             384.1        368.6        368.6        453.7        456.9        335.8        457.7         45.1     11.7
+find_in_list                        118.1        107.3        107.3        156.2        168.3         98.6        171.4         23.3     19.7
+find_complex_filter                 260.0        238.0        238.0        317.5        320.1        223.4        320.7         39.1     15.0
+count_filtered                       60.3         54.2         54.2         91.1         91.9         43.4         92.1         17.9     29.6
+exists_filtered                      50.9         40.5         40.5         84.1         96.7         38.4         99.9         19.8     38.9
+include_posts                    192257.5     189489.7     189489.7     207304.3     214205.7     184048.1     215931.1       9290.2      4.8
+include_author                    17850.8      17539.4      17539.4      20821.3      21795.8      16046.2      22039.4       1732.4      9.7
+include_posts_and_comments      9321341.8    9205216.8    9205216.8    9931900.9   10205883.3    8851132.0   10274378.9     396683.8      4.3
+include_posts_with_tags           37664.7      36802.7      36802.7      40415.1      40736.0      35488.8      40816.2       1834.5      4.9
+find_popular_posts                 5707.8       5655.1       5655.1       6041.7       6045.5       5429.5       6046.4        209.8      3.7
+prepared_select_by_pk                16.4         15.3         15.3         21.0         22.5         14.6         22.9          2.6     15.7
+stream_find_many_1000               287.5        276.2        276.2        334.1        346.9        266.2        350.1         26.6      9.2
+bulk_insert_1000                   8861.6       8640.3       8640.3      10168.7      10179.3       7838.7      10181.9        914.2     10.3
+to_sql_select_by_pk                  12.5         12.2         12.2         14.2         14.9         11.3         15.1          1.0      8.1
+to_sql_select_filter_order           17.9         18.1         18.1         18.7         18.8         16.0         18.9          0.8      4.3
+to_sql_select_in_list                40.4         40.6         40.6         41.1         41.2         37.5         41.2          1.1      2.7
+to_sql_select_complex_filter         20.2         20.4         20.4         21.9         22.0         17.5         22.1          1.3      6.4
+to_sql_select_paginated              19.1         18.8         18.8         21.7         21.8         17.2         21.8          1.6      8.3
+to_sql_prepared_select_by_pk         12.6         12.3         12.3         14.5         14.7         11.2         14.8          1.1      8.7
+prepared_rebind_select_by_pk          0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0     14.1
+to_sql_conditional_filter            15.8         15.5         15.5         17.8         18.5         14.1         18.6          1.2      7.8
+to_sql_select_with_cte               38.0         36.7         36.7         42.2         44.0         35.7         44.4          2.7      7.1
+to_sql_select_with_recursive_cte          0.1          0.1          0.1          0.1          0.1          0.1          0.1          0.0     11.6
+to_sql_set_union                     28.2         27.5         27.5         31.7         32.6         26.3         32.8          2.0      7.2
+to_sql_select_with_join              31.1         30.9         30.9         34.9         35.7         27.8         35.9          2.5      8.0
+to_sql_select_exists_subquery         25.6         25.1         25.1         28.9         30.3         23.1         30.7          2.1      8.2
+to_sql_select_in_subquery            19.9         19.4         19.4         22.8         23.4         17.9         23.6          1.6      8.3
+to_sql_nested_insert                 20.3         20.1         20.1         22.3         22.9         18.8         23.0          1.2      6.1
+to_sql_nested_update                 18.8         18.5         18.5         21.8         22.9         16.2         23.2          1.9     10.2

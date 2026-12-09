@@ -43,8 +43,10 @@ pub struct Row {
 /// A pool of synchronous `rusqlite` connections.
 ///
 /// This type is intentionally cheap to clone and holds a shared set of
-/// `std::sync::Mutex<rusqlite::Connection>` handles. Queries run synchronously
-/// on the calling task to avoid the dispatch cost of `spawn_blocking`.
+/// `std::sync::Mutex<rusqlite::Connection>` handles. Every statement runs on a
+/// blocking thread via `spawn_blocking`, so a slow query never parks a Tokio
+/// worker. The per-query hop costs about 15 µs and is amortised on any query
+/// that returns more than a handful of rows.
 #[derive(Clone)]
 pub struct RusqlitePool {
     inner: Arc<Inner>,
@@ -82,6 +84,10 @@ struct Inner {
     next: AtomicUsize,
     size: usize,
     waiters: AtomicUsize,
+    /// Idle count as of the last mutation or successful sample. Metrics reads
+    /// fall back to it when the pool lock is held, so a contended `try_lock`
+    /// never reports an empty pool.
+    last_idle: AtomicUsize,
     /// Maximum time a caller blocks waiting for a free connection before
     /// [`Error::PoolExhausted`] is returned.
     acquire_timeout: Duration,
@@ -105,11 +111,18 @@ impl RusqlitePool {
             let opts =
                 sqlx::sqlite::SqliteConnectOptions::from_str(&sqlx_url).map_err(Error::Sqlx)?;
             let filename = opts.get_filename().to_string_lossy().into_owned();
+            // sqlx reports `sqlite::memory:` under a generated `sqlx-in-memory-N`
+            // name, not `:memory:`. Opening that name as a file created stray
+            // database files in the working directory.
+            let in_memory = filename == ":memory:"
+                || filename.starts_with("sqlx-in-memory-")
+                || sqlx_url.contains(":memory:")
+                || sqlx_url.contains("mode=memory");
             let capacity = config.max_connections.max(1) as usize;
             let mut conns = Vec::with_capacity(capacity);
 
             for _ in 0..capacity {
-                let conn = if filename == ":memory:" {
+                let conn = if in_memory {
                     rusqlite::Connection::open_in_memory()
                 } else {
                     rusqlite::Connection::open_with_flags(
@@ -140,10 +153,8 @@ impl RusqlitePool {
                     }
                 })?;
 
-                apply_pragmas(&conn, filename == ":memory:").map_err(|e| {
-                    Error::ConnectionFailure {
-                        reason: e.to_string(),
-                    }
+                apply_pragmas(&conn, in_memory).map_err(|e| Error::ConnectionFailure {
+                    reason: e.to_string(),
                 })?;
 
                 conns.push(Arc::new(std::sync::Mutex::new(conn)));
@@ -155,6 +166,7 @@ impl RusqlitePool {
                 next: AtomicUsize::new(0),
                 size: capacity,
                 waiters: AtomicUsize::new(0),
+                last_idle: AtomicUsize::new(capacity),
                 acquire_timeout: config.acquire_timeout,
             })
         })
@@ -230,7 +242,9 @@ impl RusqlitePool {
                 return Err(exhausted());
             }
         }
-        conns.pop().ok_or_else(exhausted)
+        let conn = conns.pop().ok_or_else(exhausted)?;
+        self.inner.last_idle.store(conns.len(), Ordering::Relaxed);
+        Ok(conn)
     }
 
     /// Number of connections in the pool.
@@ -242,7 +256,17 @@ impl RusqlitePool {
     /// Number of idle connections available for checkout.
     #[must_use]
     pub fn num_idle(&self) -> usize {
-        self.inner.conns.try_lock().map_or(0, |conns| conns.len())
+        match self.inner.conns.try_lock() {
+            Ok(conns) => {
+                let idle = conns.len();
+                self.inner.last_idle.store(idle, Ordering::Relaxed);
+                idle
+            }
+            // The lock is held by a checkout or return in progress. Report the
+            // last known value rather than blocking a metrics call or claiming
+            // that every connection is in use.
+            Err(_) => self.inner.last_idle.load(Ordering::Relaxed),
+        }
     }
 
     /// Number of threads currently waiting for a connection.
@@ -260,6 +284,7 @@ impl RusqlitePool {
     fn return_conn(&self, conn: Arc<std::sync::Mutex<rusqlite::Connection>>) {
         if let Ok(mut conns) = self.inner.conns.lock() {
             conns.push(conn);
+            self.inner.last_idle.store(conns.len(), Ordering::Relaxed);
         }
         self.inner.available.notify_one();
     }
@@ -270,6 +295,17 @@ impl RusqlitePool {
     /// committed, rolled back, or dropped, guaranteeing that all transaction
     /// statements run on the same physical SQLite connection.
     pub(crate) async fn begin_transaction(&self) -> Result<RusqliteTransaction, Error> {
+        self.begin_with_foreign_keys_disabled(false).await
+    }
+
+    pub(crate) async fn begin_migration(&self) -> Result<RusqliteTransaction, Error> {
+        self.begin_with_foreign_keys_disabled(true).await
+    }
+
+    async fn begin_with_foreign_keys_disabled(
+        &self,
+        migration: bool,
+    ) -> Result<RusqliteTransaction, Error> {
         let pool = self.clone();
         tokio::task::spawn_blocking(move || -> Result<RusqliteTransaction, Error> {
             let conn = pool.checkout_owned()?;
@@ -281,8 +317,20 @@ impl RusqlitePool {
                 let guard = conn
                     .lock()
                     .map_err(|_| Error::Message("rusqlite connection mutex poisoned".into()))?;
+                if migration {
+                    guard
+                        .execute("PRAGMA foreign_keys = OFF", [])
+                        .map_err(|e| Error::Message(e.to_string()))?;
+                }
                 guard
-                    .execute("BEGIN", [])
+                    .execute(
+                        if migration {
+                            "BEGIN IMMEDIATE"
+                        } else {
+                            "BEGIN"
+                        },
+                        [],
+                    )
                     .map_err(|e| Error::Message(e.to_string()))?;
                 // Each transaction can be the first operation on a connection
                 // after another connection changed the schema; refresh so that
@@ -292,6 +340,9 @@ impl RusqlitePool {
             })();
 
             if let Err(error) = started {
+                if migration {
+                    let _ = end_transaction(&conn, "ROLLBACK", true);
+                }
                 pool.return_conn(conn);
                 return Err(error);
             }
@@ -299,6 +350,7 @@ impl RusqlitePool {
             Ok(RusqliteTransaction {
                 pool,
                 conn: Some(conn),
+                migration,
             })
         })
         .await
@@ -320,40 +372,80 @@ impl RusqlitePool {
         T: FromRusqliteRow + Send + 'static,
     {
         let pool = self.clone();
+        // Subscribers and spans are thread-local: carry the caller's onto the
+        // blocking thread so the query's `db.query` span and events land in the
+        // same trace as the code that awaited it.
+        let dispatch = tracing::dispatcher::get_default(Clone::clone);
+        let parent = tracing::Span::current();
         tokio::task::spawn_blocking(move || {
-            let conn = pool.checkout()?;
-
-            let guard = conn
-                .conn()
-                .lock()
-                .map_err(|_| Error::Message("rusqlite connection mutex poisoned".into()))?;
-            if is_ddl(sql.as_ref()) {
-                force_schema_reload(&guard);
-            }
-            let mut stmt = guard
-                .prepare_cached(sql.as_ref())
-                .map_err(|e| Error::Message(e.to_string()))?;
-
-            let mut out = Vec::new();
-
-            {
-                let mut rows = stmt
-                    .query(rusqlite::params_from_iter(&binds))
-                    .map_err(|e| Error::Message(e.to_string()))?;
-                while let Some(row) = rows.next().map_err(|e| Error::Message(e.to_string()))? {
-                    out.push(T::from_rusqlite_row(row)?);
-                }
-            }
-
-            if is_ddl(sql.as_ref()) {
-                stmt.discard();
-                guard.flush_prepared_statement_cache();
-            }
-
-            Ok(out)
+            tracing::dispatcher::with_default(&dispatch, || {
+                parent.in_scope(|| pool.fetch_decoded_blocking::<T>(&sql, &binds))
+            })
         })
         .await
         .map_err(|e| Error::Message(e.to_string()))?
+    }
+
+    /// Run `sql` with `binds` on a pooled connection and decode every row,
+    /// **on the calling thread**.
+    ///
+    /// This is the synchronous read path. It does no `spawn_blocking` hop, so
+    /// a point query costs little more than the statement itself. Use it only
+    /// from code that may block: a synchronous caller, or a task already on a
+    /// blocking thread. Calling it from an async task parks that Tokio worker
+    /// for the whole statement.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Error::PoolExhausted`] if no connection frees up in time, and
+    /// [`Error::Message`] for SQL or decode failures.
+    pub fn fetch_decoded_blocking<T: FromRusqliteRow>(
+        &self,
+        sql: &str,
+        binds: &[Value],
+    ) -> Result<Vec<T>, Error> {
+        crate::executor::trace_and_record_query_sync(sql, binds.len(), || {
+            self.fetch_decoded_unobserved(sql, binds)
+        })
+    }
+
+    /// The body of [`Self::fetch_decoded_blocking`], without metrics or tracing.
+    fn fetch_decoded_unobserved<T: FromRusqliteRow>(
+        &self,
+        sql: &str,
+        binds: &[Value],
+    ) -> Result<Vec<T>, Error> {
+        let conn = self.checkout()?;
+
+        let guard = conn
+            .conn()
+            .lock()
+            .map_err(|_| Error::Message("rusqlite connection mutex poisoned".into()))?;
+        let ddl = is_ddl(sql);
+        if ddl {
+            force_schema_reload(&guard);
+        }
+        let mut stmt = guard
+            .prepare_cached(sql)
+            .map_err(|e| Error::Message(e.to_string()))?;
+
+        let mut out = Vec::new();
+
+        {
+            let mut rows = stmt
+                .query(rusqlite::params_from_iter(binds))
+                .map_err(|e| Error::Message(e.to_string()))?;
+            while let Some(row) = rows.next().map_err(|e| Error::Message(e.to_string()))? {
+                out.push(T::from_rusqlite_row(row)?);
+            }
+        }
+
+        if ddl {
+            stmt.discard();
+            guard.flush_prepared_statement_cache();
+        }
+
+        Ok(out)
     }
 }
 
@@ -377,6 +469,7 @@ impl RusqlitePool {
 pub(crate) struct RusqliteTransaction {
     pool: RusqlitePool,
     conn: Option<Arc<std::sync::Mutex<rusqlite::Connection>>>,
+    migration: bool,
 }
 
 impl RusqliteTransaction {
@@ -387,72 +480,35 @@ impl RusqliteTransaction {
             .ok_or_else(|| Error::Message("transaction already finished".into()))
     }
 
-    /// Execute `sql` with `binds`, returning the number of affected rows.
-    pub(crate) fn execute_sync(&self, sql: &str, binds: &[Value]) -> Result<u64, Error> {
-        let guard = self
-            .conn()?
-            .lock()
-            .map_err(|_| Error::Message("rusqlite connection mutex poisoned".into()))?;
-        if is_ddl(sql) {
-            force_schema_reload(&guard);
-        }
-        let mut stmt = guard
-            .prepare_cached(sql)
-            .map_err(|e| Error::Message(e.to_string()))?;
-
-        let rows = stmt
-            .execute(rusqlite::params_from_iter(binds))
-            .map_err(|e| Error::Message(e.to_string()))?;
-
-        if is_ddl(sql) {
-            stmt.discard();
-            guard.flush_prepared_statement_cache();
-        }
-
-        Ok(rows as u64)
+    /// Execute `sql` with `binds` on this transaction's connection, returning
+    /// the number of affected rows.
+    ///
+    /// The statement runs on a blocking thread. Running it inline would park
+    /// the Tokio worker for the whole statement, and a long write under WAL
+    /// contention would stall every other task scheduled on that worker.
+    pub(crate) async fn execute_async(&self, sql: &str, binds: &[Value]) -> Result<u64, Error> {
+        let conn = self.conn()?.clone();
+        let sql = sql.to_owned();
+        let binds = binds.to_vec();
+        tokio::task::spawn_blocking(move || execute_on(&conn, &sql, &binds))
+            .await
+            .map_err(|e| Error::Message(e.to_string()))?
     }
 
-    /// Fetch all rows from `sql` with `binds`.
-    pub(crate) fn fetch_all_sync(&self, sql: &str, binds: &[Value]) -> Result<RowBatch, Error> {
-        let guard = self
-            .conn()?
-            .lock()
-            .map_err(|_| Error::Message("rusqlite connection mutex poisoned".into()))?;
-        if is_ddl(sql) {
-            force_schema_reload(&guard);
-        }
-        let mut stmt = guard
-            .prepare_cached(sql)
-            .map_err(|e| Error::Message(e.to_string()))?;
-
-        let column_count = stmt.column_count();
-        let column_names: Vec<String> = stmt
-            .column_names()
-            .into_iter()
-            .map(|s| s.to_string())
-            .collect();
-
-        let rows = stmt
-            .query_map(rusqlite::params_from_iter(binds), |row| {
-                let mut values = Vec::with_capacity(column_count);
-                for i in 0..column_count {
-                    values.push(row.get::<_, RusqliteValue>(i)?);
-                }
-                Ok(Row {
-                    values,
-                    names: column_names.clone(),
-                })
-            })
+    /// Fetch all rows from `sql` with `binds` on this transaction's
+    /// connection. Runs on a blocking thread for the same reason as
+    /// [`Self::execute_async`].
+    pub(crate) async fn fetch_all_async(
+        &self,
+        sql: &str,
+        binds: &[Value],
+    ) -> Result<RowBatch, Error> {
+        let conn = self.conn()?.clone();
+        let sql = sql.to_owned();
+        let binds = binds.to_vec();
+        tokio::task::spawn_blocking(move || fetch_on(&conn, &sql, &binds))
+            .await
             .map_err(|e| Error::Message(e.to_string()))?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| Error::Message(e.to_string()))?;
-
-        if is_ddl(sql) {
-            stmt.discard();
-            guard.flush_prepared_statement_cache();
-        }
-
-        Ok(RowBatch::Rusqlite(rows))
     }
 
     /// Commit the transaction and return the connection to the pool.
@@ -475,7 +531,7 @@ impl RusqliteTransaction {
             return Err(Error::Message("transaction already finished".into()));
         };
 
-        let result = end_transaction(&conn, stmt);
+        let result = end_transaction(&conn, stmt, self.migration);
         self.pool.return_conn(conn);
         result
     }
@@ -501,7 +557,7 @@ impl Drop for RusqliteTransaction {
             "transaction dropped without commit or rollback; rolling back"
         );
 
-        if let Err(error) = end_transaction(&conn, "ROLLBACK") {
+        if let Err(error) = end_transaction(&conn, "ROLLBACK", self.migration) {
             tracing::warn!(
                 target: "ruprizzle::query",
                 error = %error,
@@ -525,6 +581,7 @@ impl Drop for RusqliteTransaction {
 fn end_transaction(
     conn: &std::sync::Mutex<rusqlite::Connection>,
     stmt: &'static str,
+    migration: bool,
 ) -> Result<(), Error> {
     // A poisoned mutex means another task panicked while holding it. The guard
     // is still recoverable, and ending the transaction matters more here than
@@ -553,6 +610,11 @@ fn end_transaction(
     // connection is reused so the next statement recompiles against the
     // current schema.
     guard.flush_prepared_statement_cache();
+    if migration {
+        guard
+            .execute("PRAGMA foreign_keys = ON", [])
+            .map_err(|e| Error::Message(e.to_string()))?;
+    }
 
     result
 }
@@ -615,6 +677,82 @@ impl Executor for RusqlitePool {
             async move { self.fetch_all_raw(sql, binds).await },
         )))
     }
+}
+
+/// Run `sql` with `binds` on an already-owned connection, returning the
+/// affected row count. Used by transactions, which keep their connection for
+/// their whole lifetime instead of checking one out per statement.
+fn execute_on(
+    conn: &std::sync::Mutex<rusqlite::Connection>,
+    sql: &str,
+    binds: &[Value],
+) -> Result<u64, Error> {
+    let guard = conn
+        .lock()
+        .map_err(|_| Error::Message("rusqlite connection mutex poisoned".into()))?;
+    if is_ddl(sql) {
+        force_schema_reload(&guard);
+    }
+    let mut stmt = guard
+        .prepare_cached(sql)
+        .map_err(|e| Error::Message(e.to_string()))?;
+
+    let rows = stmt
+        .execute(rusqlite::params_from_iter(binds))
+        .map_err(|e| Error::Message(e.to_string()))?;
+
+    if is_ddl(sql) {
+        stmt.discard();
+        guard.flush_prepared_statement_cache();
+    }
+
+    Ok(rows as u64)
+}
+
+/// Fetch every row of `sql` on an already-owned connection. See [`execute_on`].
+fn fetch_on(
+    conn: &std::sync::Mutex<rusqlite::Connection>,
+    sql: &str,
+    binds: &[Value],
+) -> Result<RowBatch, Error> {
+    let guard = conn
+        .lock()
+        .map_err(|_| Error::Message("rusqlite connection mutex poisoned".into()))?;
+    if is_ddl(sql) {
+        force_schema_reload(&guard);
+    }
+    let mut stmt = guard
+        .prepare_cached(sql)
+        .map_err(|e| Error::Message(e.to_string()))?;
+
+    let column_count = stmt.column_count();
+    let column_names: Vec<String> = stmt
+        .column_names()
+        .into_iter()
+        .map(|s| s.to_string())
+        .collect();
+
+    let rows = stmt
+        .query_map(rusqlite::params_from_iter(binds), |row| {
+            let mut values = Vec::with_capacity(column_count);
+            for i in 0..column_count {
+                values.push(row.get::<_, RusqliteValue>(i)?);
+            }
+            Ok(Row {
+                values,
+                names: column_names.clone(),
+            })
+        })
+        .map_err(|e| Error::Message(e.to_string()))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|e| Error::Message(e.to_string()))?;
+
+    if is_ddl(sql) {
+        stmt.discard();
+        guard.flush_prepared_statement_cache();
+    }
+
+    Ok(RowBatch::Rusqlite(rows))
 }
 
 fn fetch_all(
@@ -1184,5 +1322,46 @@ fn strip_driver_param(url: &str) -> String {
         }
     } else {
         url.to_owned()
+    }
+}
+
+#[cfg(test)]
+mod pool_metrics_tests {
+    use super::*;
+
+    async fn pool(max_connections: u32) -> RusqlitePool {
+        let config = PoolConfig {
+            max_connections,
+            ..PoolConfig::default()
+        };
+        RusqlitePool::connect("sqlite::memory:", &config)
+            .await
+            .expect("connect")
+    }
+
+    /// FIX-07 step 3: a metrics read while the pool lock is held must return the
+    /// last known idle count, not zero, which would read as a fully busy pool.
+    #[tokio::test]
+    async fn num_idle_falls_back_to_last_known_value_when_locked() {
+        let pool = pool(2).await;
+        assert_eq!(pool.num_idle(), 2);
+
+        let guard = pool.inner.conns.lock().expect("lock");
+        assert_eq!(pool.num_idle(), 2, "contended read must not report 0");
+        drop(guard);
+    }
+
+    #[tokio::test]
+    async fn last_known_value_tracks_checkouts_while_locked() {
+        let pool = pool(2).await;
+        let tx = pool.begin_transaction().await.expect("begin");
+        assert_eq!(pool.num_idle(), 1);
+
+        let guard = pool.inner.conns.lock().expect("lock");
+        assert_eq!(pool.num_idle(), 1);
+        drop(guard);
+
+        drop(tx);
+        assert_eq!(pool.num_idle(), 2);
     }
 }

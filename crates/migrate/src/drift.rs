@@ -23,7 +23,12 @@ pub async fn detect(pool: &Pool, schema: &Schema) -> Result<Vec<String>, Error> 
 
     let mut drift = Vec::new();
 
-    let expected_tables: HashSet<&str> = schema.models.values().map(|m| m.table.as_str()).collect();
+    let expected_tables: HashSet<&str> = schema
+        .models
+        .values()
+        .filter(|m| !m.is_view())
+        .map(|m| m.table.as_str())
+        .collect();
 
     let db_table_names: HashSet<&str> = db_tables.keys().map(std::string::String::as_str).collect();
 
@@ -38,7 +43,11 @@ pub async fn detect(pool: &Pool, schema: &Schema) -> Result<Vec<String>, Error> 
     }
 
     for (table, db_cols) in &db_tables {
-        let Some(model) = schema.models.values().find(|m| m.table == *table) else {
+        let Some(model) = schema
+            .models
+            .values()
+            .find(|m| !m.is_view() && m.table == *table)
+        else {
             continue;
         };
 

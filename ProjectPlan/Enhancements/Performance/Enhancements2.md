@@ -1,6 +1,6 @@
 # Performance enhancements, round 2
 
-**Status:** in progress — Phase A (default `test_before_acquire=false` and `Executor` trimming) and Phase B (native Postgres/Sqlite backends) implemented; Phase C and D still open.
+**Status:** in progress — Phase A and Phase B implemented. Phase C is largely implemented (`SqliteNative`/`RusqlitePool`, transactions pinned to one connection); the blocking-model and verification items are closed as noted in §5 Phase C. Phase D (live Postgres measurement) remains open.
 **Date:** 2026-08-11
 **Baseline:** `e513f7e` (post Phase 1 + P2-3), `docs/BenchmarkResults.md`
 **Supersedes the attribution in:** [`Enhancements1.md`](Enhancements1.md) §3
@@ -394,6 +394,16 @@ configuration change. Costs and risks:
   constraint on both crates' upgrade cadence — or `sqlx-sqlite` is dropped
   entirely and the constraint disappears.
 
+**Status after the rusqlite-finish pass (branch `feature/sqlite-rusqlite-backend`):**
+
+- **C-1, C-2, C-3:** implemented (`Pool::SqliteNative`, `RusqlitePool`, `Value` and `Row` decode).
+- **C-4:** implemented. A transaction owns one connection for its lifetime. Its statements now run on `spawn_blocking` (previously inline on the Tokio worker). Covered by `transaction_lifecycle.rs`, which runs on every backend.
+- **C-5:** migrations use `RusqliteTransaction::begin_migration`, the same backend.
+- **C-6:** the integration suite runs under both drivers (`RUPRIZZLE_TEST_RUSQLITE=1`) and passes. Parity is enforced by `both_dbs!`, not by a dedicated row-for-row diff.
+- **C-7:** not done. The cross-ORM benchmark was not re-run in this pass, so `docs/BenchmarkResults.md` is unchanged.
+- **Blocking-pool sizing under mixed read/write load:** still open (§6).
+- **Also fixed:** `sqlite::memory:?driver=rusqlite` opened a real file named `sqlx-in-memory-N`. Regression test: `driver_routing.rs::rusqlite_in_memory_url_creates_no_file`.
+
 **Recommendation:** A and B are done; C is next. C-0 was the gate and it has been measured (§3.2b) — the advantage
 holds at ≥11× under concurrent load, so Phase C is justified. The remaining
 open question is not *whether* it is worth it but blocking-pool sizing under a
@@ -403,8 +413,8 @@ real server's mixed read/write load.
 
 | # | task |
 |---|---|
-| **P0-1** | Start local Postgres; run `pg_any_types` (round 1's F2) **and** measure `test_before_acquire` RTT against a real server (§3.3) |
-| **P0-2** | Rich-type round-trip test per dialect, as a regression guard for B-5 |
+| **P0-1** | **Done (2026-11-12).** Live Postgres 17 on localhost. `pg_any_types`: 6 of 12 DDL types (NUMERIC, TIMESTAMPTZ, DATE, TIME, UUID, JSONB) fail through `sqlx::Any`, confirming F2. `test_before_acquire` ping: **+25.8 µs/query (+32%)** on a `SELECT 1` (`examples/pg_pool_ping.rs`). Over a real network the RTT is larger. |
+| **P0-2** | **Done (2026-11-12).** `tests/native_pg_types.rs` reads every DDL type through the native Postgres pool and passes live. Also `rich_types` and `json` pass with `RUPRIZZLE_REQUIRE_DB=1`. |
 
 Both were carried over unresolved from round 1. §3.3 has now added a second,
 larger reason to care.
@@ -417,7 +427,7 @@ larger reason to care.
 |---|---|
 | A-1 makes a dead connection surface as a query error | Document it; keep the `PoolConfig` field; recommend `true` behind aggressive proxies |
 | ~~Phase C's 13× does not survive concurrency~~ | **Closed.** Measured at ≥11× in every cell across 1–16 tasks (§3.2b) |
-| Blocking-pool sizing under mixed read/write load | Still open. §3.2b is read-only; measure with writers before C-1 ships |
+| Blocking-pool sizing under mixed read/write load | **Measured (2026-11-12, `examples/rusqlite_mixed_load.rs`).** No errors up to 1,024 clients with 8 pooled connections, with and without 25% writes. Pressure appears as tail latency (write p99 about 41 ms at 1,024 clients), not failures. The Tokio default of 512 blocking threads is adequate; no change needed. |
 | Two SQLite backends drift | C-6: the whole suite runs against both, and they must agree |
 | `libsqlite3-sys` version pin between `rusqlite` and `sqlx-sqlite` | Either accept the pin or drop `sqlx-sqlite` for SQLite entirely |
 | All numbers are one Windows box, SQLite, single-threaded | Stated on every table; §7 corrections; C-0 adds the concurrency axis |

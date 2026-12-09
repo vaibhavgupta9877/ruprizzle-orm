@@ -35,7 +35,8 @@ pub fn parse_ast(source: &str) -> Result<Ast, Box<pest::error::Error<Rule>>> {
             Rule::datasource => Decl::Datasource(block(pair)),
             Rule::generator => Decl::Generator(block(pair)),
             Rule::enum_def => Decl::Enum(enum_decl(pair)),
-            Rule::model_def => Decl::Model(model_decl(pair)),
+            Rule::model_def => Decl::Model(model_decl(pair, ruprizzle_core::ir::ModelKind::Table)),
+            Rule::view_def => Decl::Model(view_decl(pair)),
             Rule::EOI => continue,
             // `decl` is `{ datasource | generator | enum_def | model_def }`, and
             // only those four rules plus EOI can appear inside `schema`.
@@ -66,6 +67,8 @@ fn members(pair: Pair<'_, Rule>) -> Walk<'_> {
                     | Rule::kw_generator
                     | Rule::kw_enum
                     | Rule::kw_model
+                    | Rule::kw_view
+                    | Rule::kw_materialized_view
                     | Rule::kw_env
             )
         })
@@ -177,12 +180,25 @@ fn variant_decl(pair: Pair<'_, Rule>) -> VariantDecl {
     }
 }
 
-fn model_decl(pair: Pair<'_, Rule>) -> ModelDecl {
+fn view_decl(pair: Pair<'_, Rule>) -> ModelDecl {
+    let is_materialized = pair
+        .clone()
+        .into_inner()
+        .any(|p| p.as_rule() == Rule::kw_materialized_view);
+    let kind = if is_materialized {
+        ruprizzle_core::ir::ModelKind::MaterializedView
+    } else {
+        ruprizzle_core::ir::ModelKind::View
+    };
+    model_decl(pair, kind)
+}
+
+fn model_decl(pair: Pair<'_, Rule>, kind: ruprizzle_core::ir::ModelKind) -> ModelDecl {
     let span = span_of(&pair);
     let mut inner = members(pair);
     let docs = take_docs(&mut inner);
 
-    // `model_def = { ... ~ ident ~ "{" ... }` always provides a name.
+    // `model_def` / `view_def` always provides a name.
     let name_pair = inner.next().expect("model always has a name");
     let name_span = span_of(&name_pair);
     let name = name_pair.as_str().to_owned();
@@ -200,6 +216,7 @@ fn model_decl(pair: Pair<'_, Rule>) -> ModelDecl {
 
     ModelDecl {
         name,
+        kind,
         name_span,
         fields,
         block_attrs,
