@@ -106,31 +106,30 @@ Grounded in [`ProjectPlan/ProductionReadiness.md`](../ProductionReadiness.md) (�
 
 These features are 100% backwards-compatible and can ship before the breaking `v2.0.0` dependency bump:
 
-1. **TypedSQL (`ruprizzle sql` / Compile-Time Typed `.sql` Queries)**
-   - **Design:** Support `sql/*.sql` files with named parameter annotations (e.g., `-- @param user_id: Uuid`). `ruprizzle generate` (and `ruprizzle check`) emits typed structs and async/blocking query functions in the generated client, using `sqlx`/dialect type-checking.
+1. **TypedSQL (`ruprizzle sql` / Compile-Time Typed `.sql` Queries)** — ✅ **Implemented**
+   - **Design:** Support `sql/*.sql` files with named parameter annotations (`-- @param user_id: Uuid`, `-- @returns ...`). `ruprizzle generate` emits typed row structs and async/SQL-builder query functions in `sql.rs` with dialect-aware placeholder rewriting.
    - **Impact:** Eliminates the gap between `RawFragment` and full type safety for complex analytical queries.
 
-2. **First-Class Views & Materialized Views (`view` / `materialized_view` DSL)**
+2. **First-Class Views & Materialized Views (`view` / `materialized_view` DSL)** — ⬜ **Next**
    - **Design:** Add `view ActiveUser { ... }` and `materialized_view DailyStats { ... }` to `ruprizzle-parser` & `ruprizzle-core`. `codegen` generates read-only `Model` structs (`SelectQuery` + `AggregateQuery` enabled, `InsertQuery`/`UpdateQuery` omitted at compile time). `migrate` diffs `CREATE VIEW` / `CREATE MATERIALIZED VIEW` and `REFRESH MATERIALIZED VIEW` helpers.
 
-3. **Field-Level `@omit` & PII Error Scrubbing**
+3. **Field-Level `@omit` & PII Error Scrubbing** — ✅ **Implemented**
    - **Design:**
-     - Add `@omit` field attribute in `schema.ruprizzle` (excludes sensitive fields like `passwordHash` from default `SelectQuery` projections unless explicitly selected with `.select_all_including_omitted()`).
-     - Scrub bind parameters from `Error` formatting and `tracing` spans by default (`sanitize_sql` already exists), adding an explicit opt-in pool config for dev debugging.
+     - Added `@omit` field attribute in `schema.ruprizzle` (excludes sensitive fields like `passwordHash` from default `SelectQuery` projections via `NULL AS <col>` and `#[serde(skip_serializing)]`, unless explicitly requested with `.include_omitted()`).
+     - `Error::UniqueViolation` omits conflicting values from `Display` and `sanitize_sql` strips literals in tracing spans.
 
-4. **Lateral Joins & Cross Joins (`SelectQuery::left_join_lateral`, `cross_join`)**
-   - **Design:** Extend `crates/runtime/src/join.rs` and `compile.rs` to emit `CROSS JOIN` and `LEFT JOIN LATERAL (...) ON true` (Postgres 9.3+ / MySQL 8.0.14+, with clear capability error on SQLite).
+4. **Lateral Joins & Cross Joins (`SelectQuery::left_join_lateral`, `cross_join`)** — ✅ **Implemented**
+   - **Design:** Extended `crates/runtime/src/join.rs` and `compile.rs` to emit `CROSS JOIN` (`cross_join`, `cross_join_aliased`) and `LEFT JOIN LATERAL (...) ON TRUE` (`left_join_lateral`, Postgres/MySQL 8+ with explicit capability error on SQLite).
 
-5. **Ruprizzle MCP Server (`ruprizzle mcp`)**
-   - **Design:** Add a lightweight stdio/SSE MCP server subcommand in `crates/cli` exposing:
-     - `schema_inspect`: returns parsed AST/ERD of `schema.ruprizzle`.
-     - `query_explain`: runs `EXPLAIN` (read-only) on a candidate query.
-     - `drift_check`: runs `ruprizzle migrate status` / drift check.
-     - `studio_query`: executes read-only `SELECT` queries against dev DBs with row limits.
+5. **Ruprizzle MCP Server (`ruprizzle mcp`)** — ✅ **Implemented**
+   - **Design:** Added stdio JSON-RPC 2.0 MCP server subcommand in `crates/cli` (`crates/cli/src/mcp.rs`) exposing:
+     - `schema_inspect`: returns parsed AST/models/enums/fingerprint of `schema.ruprizzle`.
+     - `check_manifest`: validates `query-manifest.json` offline via `ruprizzle-check`.
+     - `explain_sql`: runs read-only `EXPLAIN` / `EXPLAIN QUERY PLAN` on `SELECT` queries.
 
-6. **Studio v1.8 Polish & Explicit Replica Overrides**
+6. **Studio v1.8 Polish & Explicit Replica Overrides** — 🟡 **Partial (`RoutedPool::replica()` Implemented; `ruprizzle.toml` / `bootstrap` / Studio Export Next)**
    - **Studio:** Add CSV/JSON export on table browser, saved SQL snippet drawer in the SQL sandbox, and typed date/enum input widgets.
-   - **Routing:** Add `RoutedPool::primary()` and `RoutedPool::replica()` explicit handle accessors alongside automatic `SELECT` routing.
+   - **Routing:** Added `RoutedPool::primary()` and `RoutedPool::replica()` explicit handle accessors alongside automatic `SELECT` routing.
    - **Config & Onboarding:** Introduce optional `ruprizzle.toml` (centralizing `schema`, `migrations`, `sql_dir`, `seed` paths) and `ruprizzle bootstrap` interactive project setup.
 
 ---
