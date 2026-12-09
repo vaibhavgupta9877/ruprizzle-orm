@@ -6,6 +6,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Field-level `@omit` attribute in `schema.ruprizzle` with `#[serde(skip_serializing)]`,
+  default `NULL AS <col>` projection omission, and `SelectQuery::include_omitted()`.
+- `SelectQuery::cross_join`, `SelectQuery::cross_join_aliased`, and
+  `SelectQuery::left_join_lateral` (PostgreSQL and MySQL 8+; explicit capability error
+  on SQLite).
+- TypedSQL code generation (`sql/*.sql` next to `schema.ruprizzle`) with `-- @param` /
+  `-- @returns` annotations, `:name` placeholder rewriting, and generated `sql` module.
+- `ruprizzle mcp` stdio Model Context Protocol (JSON-RPC 2.0) server exposing
+  `schema_inspect`, `check_manifest`, and read-only `explain_sql` tools.
+- `RoutedPool::replica()` explicit read-replica pool accessor alias.
+
 ## [1.7.1] - 2026-12-09
 
 ### Security

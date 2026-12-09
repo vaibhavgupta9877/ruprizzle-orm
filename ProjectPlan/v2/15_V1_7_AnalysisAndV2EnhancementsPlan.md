@@ -167,10 +167,10 @@ Builds on existing plans [`01`](01_DependencyModernizationPlan.md), [`07`](07_Ai
 |---|---|---|---|---|
 | **P0** | Dependency Modernization (`sqlx 0.9`, `rusqlite 0.40+`, MSRV bump, zero `deny.toml` exceptions) | `v2.0.0` | Medium | Unblocks security posture & ecosystem currency |
 | **P0** | Hardened RLS (`@@tenant`, `@@policy`, transaction-local `set_config`) | `v2.0.0` | High | Enterprise multi-tenant safety |
-| **P1** | TypedSQL (`sql/*.sql` → typed Rust query functions + `ruprizzle check`) | `v1.8.0` | Medium | Closes #1 Prisma 6/7 DX gap |
-| **P1** | Field-Level `@omit` & Default Bind-Param Redaction in Errors | `v1.8.0` | Low | High security & API ergonomics win |
+| **P1** | TypedSQL (`sql/*.sql` → typed Rust query functions + `ruprizzle check`) | `v1.8.0` | Medium | **Implemented** (`codegen::typed_sql` + `ruprizzle generate`) |
+| **P1** | Field-Level `@omit` & Default Bind-Param Redaction in Errors | `v1.8.0` | Low | **Implemented** (`@omit` + `include_omitted()`) |
 | **P1** | AI Vector Search (`pgvector` / `sqlite-vec` + hybrid FTS) | `v2.0.0` | High | Captures Rust AI/RAG workloads |
 | **P2** | Views & Materialized Views in `schema.ruprizzle` | `v1.8.0` | Medium | Clean read-model support |
-| **P2** | `ruprizzle mcp` Server (schema, drift, read-only query, explain) | `v1.8.0` | Medium | First-class AI coding agent integration |
-| **P2** | Lateral & Cross Joins (`left_join_lateral`, `cross_join`) | `v1.8.0` | Low | Expressive top-N-per-group SQL |
+| **P2** | `ruprizzle mcp` Server (schema, drift, read-only query, explain) | `v1.8.0` | Medium | **Implemented** (`ruprizzle mcp` stdio server) |
+| **P2** | Lateral & Cross Joins (`left_join_lateral`, `cross_join`) | `v1.8.0` | Low | **Implemented** (`cross_join`, `left_join_lateral`) |
 | **P3** | `ruprizzle.toml` + `ruprizzle bootstrap` + Studio Export/Snippets + Synthetic Seed | `v1.8.0` / `v2.0.0` | Medium | Onboarding & Studio polish |
