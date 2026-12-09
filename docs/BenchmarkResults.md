@@ -1230,3 +1230,110 @@ All times are microseconds per operation (lower is better).
 | sqlite | 1 | 170.2 | 8.5 | 1.7 |
 | sqlite | 10 | 1,399.8 | 70.0 | 14.0 |
 | sqlite | 100 | 2,101.8 | 105.1 | 21.0 |
+
+## Benchmark run: 2026-12-09 18:30 UTC
+
+### Environment
+
+- **Warm-up trials:** 1
+- **Measured trials:** 10
+- **Concurrency levels:** [1, 10, 100]
+- **Duration per throughput run:** 5.0s
+- **Dataset:**
+  - 1,000 users
+  - 20 categories
+  - 10,000 posts
+  - 50,000 comments
+  - 100 tags
+  - 30,000 post_tags
+  - 5,000 followers
+  - 20,000 likes
+
+### End-to-end results
+
+All times are microseconds per operation (lower is better).
+
+| Operation | ruprizzle (sqlx) | ruprizzle (rusqlite) | prax | sea-orm | diesel | turso | prisma | drizzle |
+|---|---|---|---|---|---|---|---|---|
+| `select_by_pk` | 21.6 | 15.9 | 17.3 | 66.4 | 9.8 | 1.7 | 176.9 | 39.1 |
+| `find_many_1000` | 1,626.4 | 423.9 | 711.6 | 1,585.8 | 302.0 | 248.3 | 2,820.8 | 418.5 |
+| `find_filtered_ordered` | 1,784.9 | 600.7 | 905.3 | 1,649.0 | 431.7 | 407.0 | 3,276.8 | 505.2 |
+| `find_filtered_paginated` | 375.2 | 344.2 | 351.8 | 439.6 | 296.6 | 143.8 | 639.1 | 368.6 |
+| `find_in_list` | 105.8 | 61.9 | 87.9 | 133.5 | 38.6 | 32.3 | 414.2 | 107.3 |
+| `find_complex_filter` | 306.7 | 202.1 | 220.9 | 338.6 | 162.2 | 163.9 | 771.2 | 238.0 |
+| `count_filtered` | 39.6 | 48.2 | 37.0 | 77.6 | 25.8 | 28.0 | 176.8 | 54.2 |
+| `exists_filtered` | 17.7 | 28.9 | 18.7 | 63.3 | 9.5 | 6.7 | 155.1 | 40.5 |
+| `include_posts` | 21,515.1 | 7,424.7 | 10,695.6 | 20,500.2 | 3,675.4 | 1,872.7 | 41,228.4 | 189,489.7 |
+| `include_author` | 21,339.0 | 7,356.8 | 8,877.5 | 20,579.1 | 3,322.5 | — | 80,334.1 | 17,539.4 |
+| `include_posts_and_comments` | 130,792.4 | 54,392.2 | 42,193.9 | 112,697.6 | 20,716.2 | — | 255,597.5 | 9,205,216.8 |
+| `include_posts_with_tags` | 53,706.9 | 26,061.8 | 25,429.5 | 55,434.8 | 8,213.0 | — | 254,236.9 | 36,802.7 |
+| `find_popular_posts` | 1,420.3 | 1,322.1 | 1,990.6 | 1,676.3 | 1,252.8 | — | 2,489.2 | 5,655.1 |
+| `prepared_select_by_pk` | 23.1 | 17.4 | 4.1 | 60.0 | 9.9 | 1.6 | 150.8 | 15.3 |
+| `stream_find_many_1000` | 1,293.0 | 851.8 | 51.5 | 1,801.2 | 228.8 | — | 2,463.2 | 276.2 |
+| `bulk_insert_1000` | 1,830.8 | 1,447.8 | 1,121.7 | 5,558.3 | 6,933.3 | 2,337.8 | 11,601.6 | 8,640.3 |
+
+### Query construction (no I/O)
+
+| Operation | ruprizzle (sqlx) | ruprizzle (rusqlite) | prax | sea-orm | diesel | turso | prisma | drizzle |
+|---|---|---|---|---|---|---|---|---|
+| `to_sql_select_by_pk` | 0.8 | 0.8 | 0.4 | 7.4 | 0.9 | — | 0.1 | 12.2 |
+| `to_sql_select_filter_order` | 1.7 | 1.7 | 1.1 | 12.2 | 1.2 | — | 0.1 | 18.1 |
+| `to_sql_select_in_list` | 2.7 | 2.7 | 4.4 | 25.0 | 3.2 | — | 0.7 | 40.6 |
+| `to_sql_select_complex_filter` | 2.2 | 2.2 | 1.5 | 13.9 | 1.5 | — | 0.1 | 20.4 |
+| `to_sql_select_paginated` | 1.7 | 1.7 | 1.1 | 11.7 | 1.2 | — | 0.1 | 18.8 |
+| `to_sql_prepared_select_by_pk` | 0.8 | 0.8 | 0.4 | 2.7 | 0.9 | — | 0.1 | 12.3 |
+| `prepared_rebind_select_by_pk` | 0.0 | 0.0 | 0.1 | 0.1 | 0.7 | — | 0.1 | 0.1 |
+| `to_sql_conditional_filter` | 1.0 | 1.0 | 0.4 | 8.4 | 1.1 | — | 0.3 | 15.5 |
+| `to_sql_select_with_cte` | 1.9 | 1.9 | 0.8 | 16.4 | 0.4 | — | 0.1 | 36.7 |
+| `to_sql_select_with_recursive_cte` | 3.0 | 3.0 | 0.5 | 21.5 | 0.4 | — | 0.0 | 0.1 |
+| `to_sql_set_union` | 1.5 | 1.5 | 0.9 | 14.4 | 1.4 | — | 0.1 | 27.5 |
+| `to_sql_select_with_join` | 1.0 | 1.0 | 0.1 | 9.7 | 1.4 | — | 0.0 | 30.9 |
+| `to_sql_select_exists_subquery` | 1.4 | 1.4 | 0.1 | 15.1 | 1.3 | — | 0.0 | 25.1 |
+| `to_sql_select_in_subquery` | 1.7 | 1.7 | 0.1 | 11.2 | 1.0 | — | 0.1 | 19.4 |
+| `to_sql_nested_insert` | 1.3 | 1.3 | 0.4 | 0.0 | 0.7 | — | 0.0 | 20.1 |
+| `to_sql_nested_update` | 0.9 | 0.9 | 0.3 | 0.0 | 0.4 | — | 0.0 | 18.5 |
+
+### Latency percentiles (ruprizzle sqlx)
+
+| Operation | p50 | p95 | p99 |
+|---|---|---|---|
+| `select_by_pk` | 21.6 | 27.2 | 27.4 |
+| `find_many_1000` | 1,626.4 | 1,685.5 | 1,687.4 |
+| `find_filtered_ordered` | 1,784.9 | 1,819.1 | 1,830.0 |
+| `find_filtered_paginated` | 375.2 | 398.4 | 404.5 |
+| `find_in_list` | 105.8 | 112.8 | 114.4 |
+| `find_complex_filter` | 306.7 | 327.3 | 332.5 |
+| `count_filtered` | 39.6 | 53.8 | 57.0 |
+| `exists_filtered` | 17.7 | 33.0 | 38.1 |
+| `include_posts` | 21,515.1 | 22,586.3 | 22,925.5 |
+| `include_author` | 21,339.0 | 22,138.5 | 22,385.1 |
+| `include_posts_and_comments` | 130,792.4 | 134,340.9 | 134,578.8 |
+| `include_posts_with_tags` | 53,706.9 | 56,813.8 | 56,864.9 |
+| `find_popular_posts` | 1,420.3 | 1,441.2 | 1,444.3 |
+| `prepared_select_by_pk` | 23.1 | 32.0 | 32.4 |
+| `stream_find_many_1000` | 1,293.0 | 1,334.8 | 1,338.3 |
+| `bulk_insert_1000` | 1,830.8 | 2,094.5 | 2,120.8 |
+| `to_sql_select_by_pk` | 0.8 | 0.8 | 0.8 |
+| `to_sql_select_filter_order` | 1.7 | 1.8 | 1.8 |
+| `to_sql_select_in_list` | 2.7 | 2.8 | 2.8 |
+| `to_sql_select_complex_filter` | 2.2 | 2.2 | 2.2 |
+| `to_sql_select_paginated` | 1.7 | 1.8 | 1.8 |
+| `to_sql_prepared_select_by_pk` | 0.8 | 0.9 | 0.9 |
+| `prepared_rebind_select_by_pk` | 0.0 | 0.0 | 0.0 |
+| `to_sql_conditional_filter` | 1.0 | 1.2 | 1.3 |
+| `to_sql_select_with_cte` | 1.9 | 1.9 | 1.9 |
+| `to_sql_select_with_recursive_cte` | 3.0 | 3.0 | 3.0 |
+| `to_sql_set_union` | 1.5 | 1.5 | 1.5 |
+| `to_sql_select_with_join` | 1.0 | 1.0 | 1.0 |
+| `to_sql_select_exists_subquery` | 1.4 | 1.4 | 1.4 |
+| `to_sql_select_in_subquery` | 1.7 | 1.7 | 1.7 |
+| `to_sql_nested_insert` | 1.3 | 1.4 | 1.5 |
+| `to_sql_nested_update` | 0.9 | 0.9 | 0.9 |
+
+### Throughput (ops/sec)
+
+| Backend | Concurrency | select_by_pk | find_many_1000 | bulk_insert_1000 |
+|---|---|---|---|---|
+| sqlite | 1 | 168.8 | 8.4 | 1.7 |
+| sqlite | 10 | 1,422.4 | 71.1 | 14.2 |
+| sqlite | 100 | 2,138.2 | 106.9 | 21.4 |
