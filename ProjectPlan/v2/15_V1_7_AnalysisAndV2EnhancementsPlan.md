@@ -1,0 +1,162 @@
+# Current Implementation Analysis, Rating & Post-v1.7 Feature Enablement Plan
+
+**Date:** 2026-12-09  
+**Baseline:** `ruprizzle-orm` `v1.7.0` (`dev-main`, commit `8080cbc`)  
+**Ecosystem Benchmark:** Prisma ORM (v6 / v7 / v8-RC) & Drizzle ORM (v0.40–v0.45 / v1.0-RC)  
+**Target:** `v1.8` (Additive Enhancements) & `v2.0+` (Major Data Platform)
+
+---
+
+## 1. Executive Summary
+
+`ruprizzle-orm` `v1.7.0` is a mature, high-performance, pure-Rust, zero-sidecar relational ORM spanning 12 workspace crates (`core`, `dialect`, `parser`, `codegen`, `migrate`, `macros`, `runtime`, `testkit`, `lsp`, `check`, `turso`, `d1`, `cli`) with `#![forbid(unsafe_code)]` in the runtime, MSRV `1.85`, and Rust Edition `2024`.
+
+Across `v1.0.0` → `v1.7.0`, the project has closed the vast majority of its original v1/v1.5 feature and operational gaps—including native `rusqlite` synchronous reads (`*_blocking`), typed `Error::NotFound`, full observability on fast paths, embedded `ruprizzle studio` with session-token authentication, and real wire-protocol edge adapters (`ruprizzle-turso` over Hrana 2 HTTP and `ruprizzle-d1` over Cloudflare REST).
+
+Meanwhile, the TypeScript ORM ecosystem (**Prisma 6/7/8-RC** and **Drizzle 0.45/1.0-RC**) has evolved rapidly in 2025–2026 around **AI-native tooling (MCP)**, **TypedSQL**, **first-class RLS safety**, **database Views & Lateral Joins**, **field-level `omit` / PII redaction**, and **open extensibility**. This document rates the current `v1.7.0` implementation, synthesizes the latest Prisma and Drizzle capabilities, and defines a concrete enablement & enhancement plan for `v1.8` and `v2.0+`.
+
+---
+
+## 2. Current Implementation Analysis & Rating (`v1.7.0`)
+
+### 2.1 Overall Score: **86 / 100** (Production-Ready Minor Line; Path to ≥ 92/100)
+
+Grounded in [`ProjectPlan/ProductionReadiness.md`](../ProductionReadiness.md) (§18–§21) and verified against the `v1.7.0` codebase:
+
+| # | Dimension | Weight | Score | Rationale & Evidence |
+|---|---|---|---|---|
+| 1 | **Correctness & Testing** | 20% | **9.0 / 10** | Full workspace suite (`cargo test --workspace`) compiles and passes; DB-backed suites verified green on PostgreSQL 16 (`639 passed, 0 failed`), MySQL 8.4.9 (`639 passed`), MariaDB 11.4.8 (`639 passed`), and native `rusqlite` (`277 passed`). |
+| 2 | **Security** | 15% | **9.0 / 10** | `cargo deny` clean on licenses/bans/sources; `rustls` / `rustls-webpki` / `webpki-roots` patched; Studio protected by `HttpOnly`, `SameSite=Strict` per-run session tokens. Two documented `deny.toml` exceptions remain (`RUSTSEC-2026-0459` bundled SQLite needing `sqlx 0.9`, and `RUSTSEC-2026-0385` `ctutils` needing Rust 1.87). |
+| 3 | **Operability & Observability** | 15% | **8.5 / 10** | OpenTelemetry spans (`db.query`), `metrics` facade (`ruprizzle_query_duration_seconds`, `ruprizzle_pool_connections_active`), and slow-query warnings now fire uniformly across `sqlx`, async `rusqlite`, and `*_blocking` paths. |
+| 4 | **Data Safety & Migrations** | 15% | **8.5 / 10** | Transactional rollback on SQLite/Postgres migrations, FK-safe SQLite table rebuilds, UTF-8/comment-aware SQL statement splitting, and `proptest` roundtrip coverage. |
+| 5 | **Architecture & Design** | 10% | **8.5 / 10** | Clean separation of `core`/`parser`/`dialect`/`codegen`/`migrate`/`runtime`; `Error::NotFound` replaces stringly errors; compile-time guard excludes `.include(...)` from `*_blocking`. Minor gap: `*_blocking` misuse inside async tasks is doc-guarded rather than type-enforced. |
+| 6 | **CI/CD & Release Engineering** | 10% | **7.5 / 10** | 34 CI jobs green on pushed tip (`3190681`), plus `cargo xtask pre-merge` and `lint-drivers`. Local `.githooks` must be opted into per clone. |
+| 7 | **Documentation** | 5% | **9.0 / 10** | Comprehensive guides (`QueryGuide.md`, `RelationsGuide.md`, `DialectNotes.md`, `Operations.md`, `BenchmarkResults.md`, `WhatsNewV1_7.md`, `KnownLimitations.md`). |
+| 8 | **API Stability & SemVer** | 5% | **8.0 / 10** | `1.7.0` is strictly additive over `1.6.0` (with `#[non_exhaustive]` `Error::NotFound`), tracked via `public-api` diffs in CI. |
+| 9 | **Performance** | 5% | **9.0 / 10** | `3.1 µs` PK lookup on native `rusqlite` (vs Diesel `9.9 µs`, Drizzle `39.0 µs`, Prisma `173.1 µs`); `*_blocking` hits the raw `rusqlite` floor for 10k-row reads; `17.8 ms` 50-model codegen. |
+
+### 2.2 Architectural Strengths
+- **Zero-Sidecar Pure Rust Stack:** Unlike legacy Prisma (external Rust engine binary) or Node ORMs, `ruprizzle` compiles into a single binary with zero runtime parser/codegen overhead in production dependencies.
+- **Full SQL Transparency:** Every query builder exposes `.to_sql()` and `CompiledSql` with dialect-aware parameter renumbering across Postgres, MySQL/MariaDB, and SQLite.
+- **Rich Relational & Analytical Surface:** Already ships implicit M2M, nested writes (`create`/`connect`/`connect_or_create`/`disconnect`/`set`), recursive CTE tree helpers (`.ancestors()`, `.descendants()`, `with_deleted()`), window functions, CTEs, set ops, FTS, PostGIS spatial types, and soft deletes (`@deletedAt`).
+- **Local-First Developer Tooling:** `ruprizzle check` (zero-DB CI query manifest verification), LSP 2.0, `ruprizzle studio` (Axum 0.8 + Askama 0.14 + HTMX 2.x), and `ruprizzle-turso` / `ruprizzle-d1`.
+
+### 2.3 Current Gaps & Technical Debt
+1. **Unimplemented v2.0 Planned Pillars:**
+   - Dependency modernization (`01_DependencyModernizationPlan.md`): `sqlx 0.9`, `rusqlite 0.40+`, MSRV `1.86`–`1.89`, removing `deny.toml` advisory exceptions.
+   - AI Vector Search (`07_AiVectorSearchPlan.md`): `Vector(dim)`, `pgvector`/`sqlite-vec`, HNSW/IVFFlat, `.nearest_neighbors()`.
+   - Row-Level Security & Multi-Tenancy (`10_RowLevelSecurityAndMultiTenancyPlan.md`): `@@tenant`, `@@policy`, `pool.with_tenant(...)`.
+2. **Ecosystem Parity Gaps (vs Latest Prisma & Drizzle):**
+   - No TypedSQL (`.sql` files compiled into typed Rust query functions).
+   - No first-class database Views / Materialized Views in the schema DSL.
+   - No field-level `omit` / PII redaction API or default bind-parameter scrubbing in error messages.
+   - No `LATERAL` join support in the query builder.
+   - No MCP (Model Context Protocol) server for AI-assisted database workflows.
+   - No interactive `ruprizzle bootstrap` or relation-aware synthetic seeding (`drizzle-seed` style).
+
+---
+
+## 3. Latest Prisma & Drizzle Features (2025–2026)
+
+### 3.1 Prisma ORM (v6, v7, v8-RC)
+
+| Feature | Version | What It Does | Relevance to `ruprizzle` |
+|---|---|---|---|
+| **Rust-Free TS/WASM Client** | Prisma 7 | Removed the Rust query engine binary; 90% smaller serverless/edge bundles and faster cold starts. | `ruprizzle` is already native pure-Rust with zero sidecar; validates our zero-sidecar architecture. |
+| **`prisma.config.ts`** | Prisma 7 | Moves connection URLs, schema/migration/SQL paths out of `schema.prisma` into a central config file. | Adopt a clean `ruprizzle.toml` project config for paths, seeds, TypedSQL dirs, and studio/check defaults. |
+| **TypedSQL (`$queryRawTyped`)** | Prisma 6 / 7 | Write raw `.sql` queries in `prisma/sql/*.sql`; `prisma generate --sql` compiles them into fully typed client functions. | **High-value addition:** Compile `sql/*.sql` into typed Rust async/blocking functions checked by `ruprizzle check`. |
+| **`omit` API (GA)** | Prisma 6.2+ | Type-safe field omission at query or model level (e.g., excluding `passwordHash` by default). | **High-value addition:** `@omit` default field omission + `.omit(...)` builder method. |
+| **Prisma Postgres & MCP Server** | Prisma 6 / 7 | Built-in Model Context Protocol (MCP) server exposing schema, migrations, and safe querying to AI IDEs. | **High-value addition:** `ruprizzle mcp` subcommand for AI agents (Antigravity, Cursor, Claude). |
+| **`prisma bootstrap`** | Prisma 7.7+ | Single interactive CLI command to initialize templates, link DBs, install deps, and run initial migrations. | **Medium-value addition:** `ruprizzle bootstrap` for zero-friction project onboarding. |
+| **Contracts & Open Extensibility** | Prisma 8-RC | `prisma contract emit`, chained query API, and plugin hooks for custom validation (Zod) and telemetry. | **Medium-value addition:** `ModelHooks` / `ExecutorObserver` extensibility traits for validation & auditing. |
+
+### 3.2 Drizzle ORM (v0.40–v0.45 & v1.0-RC)
+
+| Feature | Version | What It Does | Relevance to `ruprizzle` |
+|---|---|---|---|
+| **Strict RLS (`pgTable.withRLS` + `pgPolicy`)** | Drizzle 1.0-RC | Decouples `ENABLE ROW LEVEL SECURITY` from policy count so RLS never silently turns off; recommends transaction-scoped `set_config(..., true)`. | **Critical enhancement to Plan 10:** Ensure `@@rls` / `@@tenant` keeps RLS enabled even if policies change, and scope session vars to transactions (`SET LOCAL` / `set_config(..., true)`). |
+| **Relational Queries v2 (`defineRelations`)** | Drizzle 1.0-RC | Strict relational filters (rejects ambiguous `undefined`, explicit `EmptyFilter`, `posts: true`/`false` presence checks). | Reinforces `ruprizzle`'s strict compile-time filter types; add `.has_rel()` / `.lacks_rel()` shorthand if missing. |
+| **Explicit Replica Opt-In (`$replica`)** | Drizzle 1.0-RC | `withReplicas` defaults to primary; developers opt into `$replica` explicitly rather than relying on implicit read splitting. | Offer `RoutedPool::primary()` / `RoutedPool::replica()` explicit overrides alongside automatic `SELECT` routing. |
+| **Error Parameter Scrubbing (`paramsInErrors`)** | Drizzle 1.0-RC | `DrizzleQueryError` omits bound parameters by default to prevent PII/secret leaks in logs; opt-in via `paramsInErrors: true`. | **High-value security win:** Redact bind values in `Error` display/debug by default, with opt-in `ErrorConfig::include_params`. |
+| **Views & Materialized Views** | Drizzle 0.4x / 1.0 | `pgView` and `pgMaterializedView` declared in schema and queried like regular tables. | **High-value addition:** `view` / `materialized_view` blocks in `schema.ruprizzle` generating read-only typed models. |
+| **Stored Generated Columns** | Drizzle 0.4x / 1.0 | `.generatedAlwaysAs()` using SQL expressions referencing sibling columns. | Expose declarative `@generated("...")` in `schema.ruprizzle` across Postgres/SQLite/MySQL. |
+| **Lateral & Cross Joins** | Drizzle 0.43+ | `lateral left`, `inner`, and `cross` joins for top-N-per-group and correlated subqueries. | **High-value addition:** `.cross_join()` and `.left_join_lateral()` on `SelectQuery`. |
+| **`drizzle-seed` v1.0** | Drizzle 1.0 | Relation-aware synthetic data generation respecting FKs, enums, and constraints. | Enhance `ruprizzle seed` with deterministic, relation-aware synthetic fixture generation. |
+| **Drizzle Studio Upgrades** | Drizzle 0.43+ | Pagination controls, date/time pickers, `.xlsx` export, and SQL console snippet library. | Upgrade `ruprizzle studio` with CSV/JSON/XLSX export, saved SQL snippets, and typed date/enum pickers. |
+
+---
+
+## 4. Planned Feature Enablement & Enhancements Roadmap
+
+### 4.1 Phase A — `v1.8.0`: High-Leverage Additive DX, SQL & Security Enhancements (SemVer-Safe)
+
+These features are 100% backwards-compatible and can ship before the breaking `v2.0.0` dependency bump:
+
+1. **TypedSQL (`ruprizzle sql` / Compile-Time Typed `.sql` Queries)**
+   - **Design:** Support `sql/*.sql` files with named parameter annotations (e.g., `-- @param user_id: Uuid`). `ruprizzle generate` (and `ruprizzle check`) emits typed structs and async/blocking query functions in the generated client, using `sqlx`/dialect type-checking.
+   - **Impact:** Eliminates the gap between `RawFragment` and full type safety for complex analytical queries.
+
+2. **First-Class Views & Materialized Views (`view` / `materialized_view` DSL)**
+   - **Design:** Add `view ActiveUser { ... }` and `materialized_view DailyStats { ... }` to `ruprizzle-parser` & `ruprizzle-core`. `codegen` generates read-only `Model` structs (`SelectQuery` + `AggregateQuery` enabled, `InsertQuery`/`UpdateQuery` omitted at compile time). `migrate` diffs `CREATE VIEW` / `CREATE MATERIALIZED VIEW` and `REFRESH MATERIALIZED VIEW` helpers.
+
+3. **Field-Level `@omit` & PII Error Scrubbing**
+   - **Design:**
+     - Add `@omit` field attribute in `schema.ruprizzle` (excludes sensitive fields like `passwordHash` from default `SelectQuery` projections unless explicitly selected with `.select_all_including_omitted()`).
+     - Scrub bind parameters from `Error` formatting and `tracing` spans by default (`sanitize_sql` already exists), adding an explicit opt-in pool config for dev debugging.
+
+4. **Lateral Joins & Cross Joins (`SelectQuery::left_join_lateral`, `cross_join`)**
+   - **Design:** Extend `crates/runtime/src/join.rs` and `compile.rs` to emit `CROSS JOIN` and `LEFT JOIN LATERAL (...) ON true` (Postgres 9.3+ / MySQL 8.0.14+, with clear capability error on SQLite).
+
+5. **Ruprizzle MCP Server (`ruprizzle mcp`)**
+   - **Design:** Add a lightweight stdio/SSE MCP server subcommand in `crates/cli` exposing:
+     - `schema_inspect`: returns parsed AST/ERD of `schema.ruprizzle`.
+     - `query_explain`: runs `EXPLAIN` (read-only) on a candidate query.
+     - `drift_check`: runs `ruprizzle migrate status` / drift check.
+     - `studio_query`: executes read-only `SELECT` queries against dev DBs with row limits.
+
+6. **Studio v1.8 Polish & Explicit Replica Overrides**
+   - **Studio:** Add CSV/JSON export on table browser, saved SQL snippet drawer in the SQL sandbox, and typed date/enum input widgets.
+   - **Routing:** Add `RoutedPool::primary()` and `RoutedPool::replica()` explicit handle accessors alongside automatic `SELECT` routing.
+   - **Config & Onboarding:** Introduce optional `ruprizzle.toml` (centralizing `schema`, `migrations`, `sql_dir`, `seed` paths) and `ruprizzle bootstrap` interactive project setup.
+
+---
+
+### 4.2 Phase B — `v2.0.0`: Major Platform Modernization, AI Vectors & Hardened RLS (Breaking)
+
+Builds on existing plans [`01`](01_DependencyModernizationPlan.md), [`07`](07_AiVectorSearchPlan.md), and [`10`](10_RowLevelSecurityAndMultiTenancyPlan.md), upgraded with lessons from Prisma 7/8 and Drizzle 1.0:
+
+1. **Dependency Modernization (`01_DependencyModernizationPlan.md`)**
+   - Upgrade `sqlx` → `0.9.x`, `rusqlite` → `0.40+` / `0.41+`, `criterion` → `0.8+`.
+   - Raise workspace MSRV to `1.87+` (or `1.89` for `rusqlite 0.41`), permanently eliminating both `deny.toml` exceptions (`RUSTSEC-2026-0459` and `RUSTSEC-2026-0385`).
+
+2. **AI Vector Search (`07_AiVectorSearchPlan.md`)**
+   - `Vector(dim)` scalar type, `Hnsw` / `Ivfflat` index DDL for `pgvector` and `sqlite-vec`, and `.nearest_neighbors()` / `.with_distance()` typed builders.
+   - **Enhancement:** Support hybrid search combining `v1.1` Full-Text Search (`.matches()`) + `Vector(dim)` similarity via Reciprocal Rank Fusion (RRF) helpers.
+
+3. **Hardened Row-Level Security & Multi-Tenancy (`10_RowLevelSecurityAndMultiTenancyPlan.md`)**
+   - `@@tenant(field)` and `@@policy(op, expr)` generating Postgres `ENABLE ROW LEVEL SECURITY` + `CREATE POLICY` and transparent SQLite/MySQL AST predicate injection.
+   - **Drizzle 1.0-Inspired Safety Upgrades:**
+     - Always emit `ENABLE ROW LEVEL SECURITY` independently of policy count (preventing silent RLS disablement during policy edits).
+     - `pool.with_tenant(id, |tx| ...)` must execute inside a transaction using `SELECT set_config('app.current_tenant', $1, true)` (transaction-local `is_local = true`) so pooled connections never leak tenant context.
+
+4. **Open Extensibility & Lifecycle Hooks (`ModelHooks` / `ExecutorObserver`)**
+   - **Prisma 8-Inspired:** Provide typed middleware/hook traits (`BeforeInsert`, `AfterQuery`, `ValidationHook`) on `Pool` / `Model` so applications can plug in custom domain validation, audit logging, or soft-delete/tenant policies without forking `runtime`.
+
+5. **Relation-Aware Synthetic Seeding (`ruprizzle seed --synthetic`)**
+   - **Drizzle-Seed 1.0-Inspired:** Extend `ruprizzle seed` to deterministically populate graphs of related tables respecting foreign keys, unique constraints, and `@omit`/enum types for local dev and load testing.
+
+---
+
+## 5. Prioritized Execution Matrix
+
+| Priority | Item | Target | Effort | Impact |
+|---|---|---|---|---|
+| **P0** | Dependency Modernization (`sqlx 0.9`, `rusqlite 0.40+`, MSRV bump, zero `deny.toml` exceptions) | `v2.0.0` | Medium | Unblocks security posture & ecosystem currency |
+| **P0** | Hardened RLS (`@@tenant`, `@@policy`, transaction-local `set_config`) | `v2.0.0` | High | Enterprise multi-tenant safety |
+| **P1** | TypedSQL (`sql/*.sql` → typed Rust query functions + `ruprizzle check`) | `v1.8.0` | Medium | Closes #1 Prisma 6/7 DX gap |
+| **P1** | Field-Level `@omit` & Default Bind-Param Redaction in Errors | `v1.8.0` | Low | High security & API ergonomics win |
+| **P1** | AI Vector Search (`pgvector` / `sqlite-vec` + hybrid FTS) | `v2.0.0` | High | Captures Rust AI/RAG workloads |
+| **P2** | Views & Materialized Views in `schema.ruprizzle` | `v1.8.0` | Medium | Clean read-model support |
+| **P2** | `ruprizzle mcp` Server (schema, drift, read-only query, explain) | `v1.8.0` | Medium | First-class AI coding agent integration |
+| **P2** | Lateral & Cross Joins (`left_join_lateral`, `cross_join`) | `v1.8.0` | Low | Expressive top-N-per-group SQL |
+| **P3** | `ruprizzle.toml` + `ruprizzle bootstrap` + Studio Export/Snippets + Synthetic Seed | `v1.8.0` / `v2.0.0` | Medium | Onboarding & Studio polish |
