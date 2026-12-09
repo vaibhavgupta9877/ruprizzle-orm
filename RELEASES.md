@@ -67,6 +67,23 @@ there is no `v1.5.2` tag and no `ruprizzle` 1.5.2 package on crates.io. Its cont
 ship in `1.6.0` below. Recorded in [CHANGELOG.md](CHANGELOG.md#152---2026-09-30--merged-to-main-not-published).
 
 
+## 1.8.0
+
+Prepared 2026-12-10 for tag `v1.8.0`. Additive over `1.7.1`; no breaking changes.
+
+- Field-level `@omit` attribute with `#[serde(skip_serializing)]`, default `NULL AS <col>`
+  projection omission, and `SelectQuery::include_omitted()`.
+- `view` and `materialized_view` blocks in `schema.ruprizzle` (read-only models,
+  `.refresh()` on materialized views, skipped by table-diff/drift checks).
+- `SelectQuery::cross_join`, `cross_join_aliased`, and `left_join_lateral` (PostgreSQL
+  and MySQL 8+; explicit capability error on SQLite).
+- TypedSQL code generation (`sql/*.sql` with `-- @param` / `-- @returns` annotations).
+- `ruprizzle mcp` stdio Model Context Protocol (JSON-RPC 2.0) server (`schema_inspect`,
+  `check_manifest`, `explain_sql`).
+- `RoutedPool::replica()` explicit read-replica pool accessor alias.
+- `ruprizzle.toml` project configuration and `ruprizzle bootstrap` command.
+- Ruprizzle Studio CSV and JSON table export endpoint (`/studio/models/{model}/export`).
+
 ## 1.7.1
 
 Prepared 2026-12-09 for tag `v1.7.1`. Patch release over `1.7.0`; no breaking changes.
