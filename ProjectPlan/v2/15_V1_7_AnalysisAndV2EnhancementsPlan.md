@@ -110,8 +110,8 @@ These features are 100% backwards-compatible and can ship before the breaking `v
    - **Design:** Support `sql/*.sql` files with named parameter annotations (`-- @param user_id: Uuid`, `-- @returns ...`). `ruprizzle generate` emits typed row structs and async/SQL-builder query functions in `sql.rs` with dialect-aware placeholder rewriting.
    - **Impact:** Eliminates the gap between `RawFragment` and full type safety for complex analytical queries.
 
-2. **First-Class Views & Materialized Views (`view` / `materialized_view` DSL)** — ⬜ **Next**
-   - **Design:** Add `view ActiveUser { ... }` and `materialized_view DailyStats { ... }` to `ruprizzle-parser` & `ruprizzle-core`. `codegen` generates read-only `Model` structs (`SelectQuery` + `AggregateQuery` enabled, `InsertQuery`/`UpdateQuery` omitted at compile time). `migrate` diffs `CREATE VIEW` / `CREATE MATERIALIZED VIEW` and `REFRESH MATERIALIZED VIEW` helpers.
+2. **First-Class Views & Materialized Views (`view` / `materialized_view` DSL)** — ✅ **Implemented**
+   - **Design:** Added `view` and `materialized_view` blocks to `ruprizzle-parser` & `ruprizzle-core` (`ModelKind::View`, `ModelKind::MaterializedView`). `codegen` generates read-only `Model` structs (`SelectQuery` + `AggregateQuery` enabled, `Insert`/`Update` structs and mutation methods omitted, plus `refresh()` on materialized views). `migrate` excludes views from table diffing and drift checks.
 
 3. **Field-Level `@omit` & PII Error Scrubbing** — ✅ **Implemented**
    - **Design:**
@@ -127,10 +127,10 @@ These features are 100% backwards-compatible and can ship before the breaking `v
      - `check_manifest`: validates `query-manifest.json` offline via `ruprizzle-check`.
      - `explain_sql`: runs read-only `EXPLAIN` / `EXPLAIN QUERY PLAN` on `SELECT` queries.
 
-6. **Studio v1.8 Polish & Explicit Replica Overrides** — 🟡 **Partial (`RoutedPool::replica()` Implemented; `ruprizzle.toml` / `bootstrap` / Studio Export Next)**
-   - **Studio:** Add CSV/JSON export on table browser, saved SQL snippet drawer in the SQL sandbox, and typed date/enum input widgets.
+6. **Studio v1.8 Polish & Explicit Replica Overrides** — ✅ **Implemented (`ruprizzle.toml`, `bootstrap`, Studio CSV/JSON export, `RoutedPool::replica()`)**
+   - **Studio:** Added CSV/JSON export (`/studio/models/{model}/export?format=csv|json`) on table browser; snippet drawer and typed date/enum widgets remain optional future polish.
    - **Routing:** Added `RoutedPool::primary()` and `RoutedPool::replica()` explicit handle accessors alongside automatic `SELECT` routing.
-   - **Config & Onboarding:** Introduce optional `ruprizzle.toml` (centralizing `schema`, `migrations`, `sql_dir`, `seed` paths) and `ruprizzle bootstrap` interactive project setup.
+   - **Config & Onboarding:** Added optional `ruprizzle.toml` (`crates/cli/src/config.rs` centralizing `schema`, `migrations`, `sql_dir`, `seed` paths) and `ruprizzle bootstrap` one-shot project setup.
 
 ---
 
@@ -169,7 +169,7 @@ Builds on existing plans [`01`](01_DependencyModernizationPlan.md), [`07`](07_Ai
 | **P1** | TypedSQL (`sql/*.sql` → typed Rust query functions + `ruprizzle check`) | `v1.8.0` | Medium | **Implemented** (`codegen::typed_sql` + `ruprizzle generate`) |
 | **P1** | Field-Level `@omit` & Default Bind-Param Redaction in Errors | `v1.8.0` | Low | **Implemented** (`@omit` + `include_omitted()`) |
 | **P1** | AI Vector Search (`pgvector` / `sqlite-vec` + hybrid FTS) | `v2.0.0` | High | Captures Rust AI/RAG workloads |
-| **P2** | Views & Materialized Views in `schema.ruprizzle` | `v1.8.0` | Medium | Clean read-model support |
+| **P2** | Views & Materialized Views in `schema.ruprizzle` | `v1.8.0` | Medium | **Implemented** (`view` / `materialized_view` read-only models + `refresh()`) |
 | **P2** | `ruprizzle mcp` Server (schema, drift, read-only query, explain) | `v1.8.0` | Medium | **Implemented** (`ruprizzle mcp` stdio server) |
 | **P2** | Lateral & Cross Joins (`left_join_lateral`, `cross_join`) | `v1.8.0` | Low | **Implemented** (`cross_join`, `left_join_lateral`) |
-| **P3** | `ruprizzle.toml` + `ruprizzle bootstrap` + Studio Export/Snippets + Synthetic Seed | `v1.8.0` / `v2.0.0` | Medium | Onboarding & Studio polish |
+| **P3** | `ruprizzle.toml` + `ruprizzle bootstrap` + Studio Export | `v1.8.0` | Medium | **Implemented** (`ruprizzle.toml`, `bootstrap`, `/studio/models/{model}/export`) |

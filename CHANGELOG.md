@@ -18,6 +18,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `ruprizzle mcp` stdio Model Context Protocol (JSON-RPC 2.0) server exposing
   `schema_inspect`, `check_manifest`, and read-only `explain_sql` tools.
 - `RoutedPool::replica()` explicit read-replica pool accessor alias.
+- `ruprizzle.toml` project configuration (`schema`, `migrations`, `sql_dir`, `seed`) and
+  `ruprizzle bootstrap` one-shot project setup command.
+- Ruprizzle Studio CSV and JSON table export endpoint (`/studio/models/{model}/export`).
+- `view` and `materialized_view` blocks in `schema.ruprizzle` generating read-only
+  models (plus `refresh()` on materialized views) and skipped by table-diff/drift checks.
 
 ## [1.7.1] - 2026-12-09
 
