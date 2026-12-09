@@ -392,6 +392,7 @@ const KNOWN_FIELD_ATTRS: &[&str] = &[
     "id",
     "ignore",
     "map",
+    "omit",
     "relation",
     "renamedFrom",
     "unique",
@@ -475,6 +476,7 @@ fn lower_field(
         is_updated_at: decl.has_attr("updatedAt"),
         is_created_at: decl.has_attr("createdAt"),
         is_deleted_at: decl.has_attr("deletedAt"),
+        is_omitted: decl.has_attr("omit"),
         ignore: decl.has_attr("ignore"),
         native_type: native_type(decl),
         renamed_from: decl

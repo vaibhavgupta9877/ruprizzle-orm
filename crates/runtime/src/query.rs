@@ -9,7 +9,7 @@ use crate::aggregate::{AggregateEntry, AggregateSet, GroupBy};
 use crate::col::{Column, Projection};
 use crate::compile::{
     CompiledSql, SetExpr, delete, dialect_for_pool, insert, insert_many, join_select_with_columns,
-    select, update_with_sets, upsert,
+    select, select_with_omitted, update_with_sets, upsert,
 };
 use crate::executor::Executor;
 use crate::filter::{Cte, CteQuery, Filter, FilterNode};
@@ -46,6 +46,7 @@ pub struct SelectQuery<'db, M: Model, Out = M, I = ()> {
     join: Option<JoinSpec>,
     with_deleted: bool,
     only_deleted: bool,
+    include_omitted: bool,
     _out: PhantomData<fn() -> Out>,
 }
 
@@ -96,6 +97,7 @@ where
             join: None,
             with_deleted: false,
             only_deleted: false,
+            include_omitted: false,
             _out: PhantomData,
         }
     }
@@ -427,6 +429,7 @@ where
             }),
             with_deleted: self.with_deleted,
             only_deleted: self.only_deleted,
+            include_omitted: self.include_omitted,
             _out: PhantomData,
         }
     }
@@ -485,6 +488,7 @@ where
             join: self.join,
             with_deleted: self.with_deleted,
             only_deleted: self.only_deleted,
+            include_omitted: self.include_omitted,
             _out: PhantomData,
         }
     }
@@ -504,8 +508,20 @@ where
             join: None,
             with_deleted: self.with_deleted,
             only_deleted: self.only_deleted,
+            include_omitted: self.include_omitted,
             _out: PhantomData,
         }
+    }
+
+    /// Includes fields marked `@omit` in the `SELECT` projection.
+    ///
+    /// By default, `@omit` columns are replaced with `NULL AS <col>` in SQL
+    /// and decoded as `Default::default()` so sensitive fields are not fetched
+    /// over the wire unless explicitly requested.
+    #[must_use]
+    pub fn include_omitted(mut self) -> Self {
+        self.include_omitted = true;
+        self
     }
 
     /// Returns `true` when this query is known to load every row of the model's
@@ -607,7 +623,7 @@ where
                 self.distinct,
             ))
         } else {
-            Ok(select::<M>(
+            Ok(select_with_omitted::<M>(
                 dialect,
                 M::TABLE,
                 &self.projection,
@@ -616,6 +632,7 @@ where
                 self.limit,
                 self.offset,
                 self.distinct,
+                self.include_omitted,
             ))
         }
     }

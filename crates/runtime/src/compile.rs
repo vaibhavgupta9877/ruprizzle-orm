@@ -177,6 +177,23 @@ pub fn select<M: Model>(
     offset: Option<u64>,
     distinct: bool,
 ) -> CompiledSql {
+    select_with_omitted(
+        dialect, table, projection, filter, order, limit, offset, distinct, false,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn select_with_omitted<M: Model>(
+    dialect: &dyn DbDialect,
+    table: &str,
+    projection: &[&str],
+    filter: &FilterNode,
+    order: &[OrderBy<M>],
+    limit: Option<u64>,
+    offset: Option<u64>,
+    distinct: bool,
+    include_omitted: bool,
+) -> CompiledSql {
     let mut c = Compiler::new(dialect);
 
     c.push_str("SELECT ");
@@ -187,6 +204,7 @@ pub fn select<M: Model>(
     // projection and the model does not declare its columns. Generated models
     // always declare `COLUMNS`, so this compiles to an explicit, narrow list
     // and lets `FromRow` decode by ordinal instead of by name.
+    let explicit_projection = !projection.is_empty();
     let projection = if projection.is_empty() && !M::COLUMNS.is_empty() {
         M::COLUMNS
     } else {
@@ -199,9 +217,14 @@ pub fn select<M: Model>(
             if i > 0 {
                 c.push_str(", ");
             }
-            c.push_quoted(table);
-            c.push('.');
-            c.push_quoted(col);
+            if !explicit_projection && !include_omitted && M::OMITTED_COLUMNS.contains(col) {
+                c.push_str("NULL AS ");
+                c.push_quoted(col);
+            } else {
+                c.push_quoted(table);
+                c.push('.');
+                c.push_quoted(col);
+            }
         }
     }
 

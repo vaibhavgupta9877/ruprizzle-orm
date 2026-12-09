@@ -532,6 +532,9 @@ pub struct FieldAttrs {
     /// `@deletedAt` — marks soft delete timestamp column.
     #[serde(default)]
     pub is_deleted_at: bool,
+    /// `@omit` — excludes column from default `SELECT` projections and JSON serialization.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_omitted: bool,
     /// `@ignore` — present in the database, absent from generated code.
     pub ignore: bool,
     /// `@db.VarChar(200)` and friends.

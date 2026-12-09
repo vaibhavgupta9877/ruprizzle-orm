@@ -617,6 +617,18 @@ fn model_rs(schema: &Schema, model: &Model) -> String {
         None => quote! { None },
     };
 
+    let omitted_columns: Vec<&str> = model
+        .fields
+        .values()
+        .filter(|f| f.has_column() && f.attrs.is_omitted)
+        .map(|f| f.column.as_str())
+        .collect();
+    let omitted_columns_tokens = if omitted_columns.is_empty() {
+        quote! {}
+    } else {
+        quote! { const OMITTED_COLUMNS: &'static [&'static str] = &[ #( #omitted_columns ),* ]; }
+    };
+
     let header = header();
     let tokens = quote! {
         #header
@@ -770,6 +782,7 @@ fn model_rs(schema: &Schema, model: &Model) -> String {
             const COLUMNS: &'static [&'static str] = &[ #( #columns ),* ];
             const DELETED_AT_COLUMN: Option<&'static str> = #deleted_at_tokens;
             const UPDATED_AT_COLUMN: Option<&'static str> = #updated_at_tokens;
+            #omitted_columns_tokens
         }
 
         impl #model_name {
@@ -868,6 +881,14 @@ fn emit_entity_field(schema: &Schema, owner: &str, field: &Field) -> TokenStream
         };
     }
 
+    if field.attrs.is_omitted {
+        return quote! {
+            #doc
+            #[serde(skip_serializing, default)]
+            pub #name: #ty,
+        };
+    }
+
     quote! {
         #doc
         pub #name: #ty,
@@ -889,7 +910,7 @@ fn emit_from_row_field(
         return quote! { #name: ::ruprizzle::Related::default(), };
     }
 
-    let optional = field.optional;
+    let optional = field.optional || field.attrs.is_omitted;
     let _inner = rust_type_tokens(schema, owner, field, false, true);
 
     let expr = match &field.kind {
@@ -1012,6 +1033,9 @@ fn emit_from_row_field(
         }
     };
 
+    if field.attrs.is_omitted && !field.optional {
+        return quote! { #name: (#expr).unwrap_or_default(), };
+    }
     quote! { #name: #expr, }
 }
 
@@ -1028,15 +1052,16 @@ fn emit_from_rusqlite_row_field(
     }
 
     let idx = syn::Index::from(idx.unwrap_or(0));
-    let ty = rust_type_tokens(schema, owner, field, field.optional, false);
+    let optional = field.optional || field.attrs.is_omitted;
+    let ty = rust_type_tokens(schema, owner, field, optional, false);
     let inner_ty = rust_type_tokens(schema, owner, field, false, false);
 
     let expr = match &field.kind {
         ruprizzle_core::ir::FieldKind::Scalar(st) => {
-            scalar_rusqlite_expr(*st, &idx, &ty, &inner_ty, field.optional)
+            scalar_rusqlite_expr(*st, &idx, &ty, &inner_ty, optional)
         }
         ruprizzle_core::ir::FieldKind::Enum(_) => {
-            if field.optional {
+            if optional {
                 quote! { ::ruprizzle::rusqlite::parse_opt::<#inner_ty>(row, #idx)? }
             } else {
                 quote! { ::ruprizzle::rusqlite::parse::<#inner_ty>(row, #idx)? }
@@ -1046,7 +1071,7 @@ fn emit_from_rusqlite_row_field(
             quote! { ::ruprizzle::rusqlite::get::<_, #ty>(row, #idx)? }
         }
         _ => {
-            if field.optional {
+            if optional {
                 quote! { ::ruprizzle::rusqlite::get_text_opt(row, #idx)? }
             } else {
                 quote! { ::ruprizzle::rusqlite::get_text(row, #idx)? }
@@ -1054,6 +1079,9 @@ fn emit_from_rusqlite_row_field(
         }
     };
 
+    if field.attrs.is_omitted && !field.optional {
+        return quote! { #name: (#expr).unwrap_or_default(), };
+    }
     quote! { #name: #expr, }
 }
 
@@ -1070,9 +1098,14 @@ fn emit_from_owned_row_field(
     }
 
     let idx = syn::Index::from(idx.unwrap_or(0));
-    let ty = rust_type_tokens(schema, owner, field, field.optional, false);
+    let optional = field.optional || field.attrs.is_omitted;
+    let ty = rust_type_tokens(schema, owner, field, optional, false);
 
-    quote! { #name: ::ruprizzle::rusqlite::Row::get::<#ty>(row, #idx)?, }
+    let expr = quote! { ::ruprizzle::rusqlite::Row::get::<#ty>(row, #idx)? };
+    if field.attrs.is_omitted && !field.optional {
+        return quote! { #name: (#expr).unwrap_or_default(), };
+    }
+    quote! { #name: #expr, }
 }
 
 fn scalar_rusqlite_expr(
@@ -1179,16 +1212,24 @@ fn emit_from_tokio_postgres_row_field(
     }
 
     let idx = syn::Index::from(idx.unwrap_or(0));
+    let optional = field.optional || field.attrs.is_omitted;
     let ty = rust_type_tokens(schema, owner, field, false, false);
+
+    let unwrap_omitted = field.attrs.is_omitted && !field.optional;
 
     match &field.kind {
         ruprizzle_core::ir::FieldKind::Enum(_) => {
-            if field.optional {
-                quote! {
-                    #name: row.try_get::<usize, Option<String>>(#idx)
+            if optional {
+                let expr = quote! {
+                    row.try_get::<usize, Option<String>>(#idx)
                         .map_err(::ruprizzle::Error::TokioPostgres)?
                         .map(|s| s.parse::<#ty>().map_err(|e| ::ruprizzle::Error::Message(format!("cannot parse enum: {e}"))))
-                        .transpose()?,
+                        .transpose()?
+                };
+                if unwrap_omitted {
+                    quote! { #name: (#expr).unwrap_or_default(), }
+                } else {
+                    quote! { #name: #expr, }
                 }
             } else {
                 quote! {
@@ -1215,8 +1256,13 @@ fn emit_from_tokio_postgres_row_field(
             }
         },
         _ => {
-            if field.optional {
-                quote! { #name: row.try_get::<usize, Option<#ty>>(#idx).map_err(::ruprizzle::Error::TokioPostgres)?, }
+            if optional {
+                let expr = quote! { row.try_get::<usize, Option<#ty>>(#idx).map_err(::ruprizzle::Error::TokioPostgres)? };
+                if unwrap_omitted {
+                    quote! { #name: (#expr).unwrap_or_default(), }
+                } else {
+                    quote! { #name: #expr, }
+                }
             } else {
                 quote! { #name: row.try_get::<usize, #ty>(#idx).map_err(::ruprizzle::Error::TokioPostgres)?, }
             }

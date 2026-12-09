@@ -280,6 +280,10 @@ fn field_attribute_items() -> Vec<CompletionItem> {
         attr("@updatedAt", "automatically updated timestamp on row edit"),
         attr("@deletedAt", "declarative soft-delete timestamp field"),
         attr("@createdAt", "creation timestamp default value"),
+        attr(
+            "@omit",
+            "exclude field from default SELECT projections and JSON serialization",
+        ),
         attr("@ignore", "exclude from generated client"),
     ]
 }

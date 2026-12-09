@@ -162,6 +162,10 @@ pub trait Model: RowDecode {
 
     /// The audit update timestamp column name, if configured with `@updatedAt`.
     const UPDATED_AT_COLUMN: Option<&'static str> = None;
+
+    /// Columns marked `@omit`, excluded from default `SELECT` projections unless
+    /// `.include_omitted()` is called on [`SelectQuery`](crate::SelectQuery).
+    const OMITTED_COLUMNS: &'static [&'static str] = &[];
 }
 
 /// The soft-delete predicate `<table>.<deleted_at> IS NULL` for `M`, or `None`
