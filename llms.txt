@@ -23,7 +23,7 @@ for the Rust ecosystem. It competes with Diesel, SeaORM, SQLx and Prisma Client 
 
 ## Release status
 
-The current published version is `1.6.0` (2026-10-03), on crates.io for all twelve
+The current published version is `1.8.0` (2026-12-10), on crates.io for all twelve
 workspace crates, including the `ruprizzle-turso` and
 `ruprizzle-d1` adapters. The `v1.0.0`, `v1.0.1` and `v1.5.0` git tags never produced a
 package: their publish runs failed before uploading. `1.0.0-rc.1` remains on crates.io

@@ -2,8 +2,8 @@
 
 For a sectioned, versioned changelog, see [CHANGELOG.md](CHANGELOG.md).
 
-> **Current registry state: `1.6.0`.** All twelve crates — including
-> `ruprizzle-turso` and `ruprizzle-d1` — serve `1.6.0` on crates.io. `1.5.2` was
+> **Current registry state: `1.8.0`.** All twelve crates — including
+> `ruprizzle-turso` and `ruprizzle-d1` — serve `1.8.0` on crates.io. `1.5.2`, `1.7.0`, and `1.7.1` were
 > prepared on `main` but never tagged or published; its fixes ship in `1.6.0`. The `v1.0.0`, `v1.0.1` and `v1.5.0` tags all exist
 > without a corresponding package, because their publish runs failed before
 > uploading. Run `scripts/check-release-state.sh` before writing anything in this
@@ -69,7 +69,7 @@ ship in `1.6.0` below. Recorded in [CHANGELOG.md](CHANGELOG.md#152---2026-09-30-
 
 ## 1.8.0
 
-Prepared 2026-12-10 for tag `v1.8.0`. Additive over `1.7.1`; no breaking changes.
+Published 2026-12-10 from tag `v1.8.0`. Additive over `1.7.1`; no breaking changes.
 
 - Field-level `@omit` attribute with `#[serde(skip_serializing)]`, default `NULL AS <col>`
   projection omission, and `SelectQuery::include_omitted()`.

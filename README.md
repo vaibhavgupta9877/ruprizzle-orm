@@ -18,7 +18,7 @@ It combines the best parts of Prisma and Drizzle:
 PostgreSQL, MySQL/MariaDB, and SQLite 3+ are supported from day one behind a `DbDialect` trait, so more backends are additive. Built on [`sqlx`](https://github.com/launchbadge/sqlx) for the wire protocol and pooling; ruprizzle does not write its own driver. Native driver features are also available: `sqlite-rusqlite` for synchronous SQLite, and an experimental `postgres-tokio-postgres` for PostgreSQL. See [Dialects](#dialects) below for details.
 
 > **Status — what you can actually install today.** The current release is
-> **`1.6.0`** (2026-10-03), published to crates.io for all twelve crates in the
+> **`1.8.0`** (2026-12-10), published to crates.io for all twelve crates in the
 > workspace, including `ruprizzle-turso` and `ruprizzle-d1`. Verify at any time with
 > `scripts/check-release-state.sh`.
 >
@@ -596,7 +596,7 @@ The `rusqlite` backend swaps the SQLite driver from `sqlx::Any` to the synchrono
 
 ## Status and roadmap
 
-`1.6.0` is the published release on crates.io (2026-10-03) and the version the workspace is pinned to. The twelve publishable crates move together on one version. P0–P8 and W0–W5 are complete, including LSP and compile-time query checking. The public API is covered by semver, enforced mechanically by `cargo-semver-checks` in CI.
+`1.8.0` is the published release on crates.io (2026-12-10) and the version the workspace is pinned to. The twelve publishable crates move together on one version. P0–P8 and W0–W5 are complete, including LSP and compile-time query checking. The public API is covered by semver, enforced mechanically by `cargo-semver-checks` in CI.
 
 ### The v1.1–v1.5 line — shipped in `1.5.1`
 
@@ -611,7 +611,7 @@ The `rusqlite` backend swaps the SQLite driver from `sqlx::Any` to the synchrono
 | v1.5 | Ruprizzle Studio, Turso and D1 adapters | ✅ shipped in 1.5.1 |
 | v1.6 | Studio auth, replica health checks, `with_deleted()` on hierarchies, K11 fix | ✅ shipped in 1.6.0 |
 | 1.7 | Synchronous SQLite reads, typed `NotFound`, rusqlite observability fix, advisory updates | ✅ prepared for 1.7.0 — see [What's new in 1.7](docs/WhatsNewV1_7.md) |
-| 1.8 | `@omit`, views/materialized views, cross/lateral joins, TypedSQL, `ruprizzle mcp`, `ruprizzle.toml`/`bootstrap`, Studio export | ✅ prepared for 1.8.0 — see [What's new in 1.8](docs/WhatsNewV1_8.md) |
+| 1.8 | `@omit`, views/materialized views, cross/lateral joins, TypedSQL, `ruprizzle mcp`, `ruprizzle.toml`/`bootstrap`, Studio export | ✅ shipped in 1.8.0 — see [What's new in 1.8](docs/WhatsNewV1_8.md) |
 
 Before release this line was assessed at 56/100 and **blocked**: the edge adapter crates and most of Studio's data plane returned fabricated results rather than querying a database, and Studio's "migration safety diff" reported `SAFE` unconditionally. §8 and §10 of [`ProjectPlan/v2/ProductionReadinessV1_5.md`](ProjectPlan/v2/ProductionReadinessV1_5.md) record what each of those became — Studio queries the database on every screen, and the adapters are real HTTP drivers tested end-to-end against local servers. The `v1.5.0` tag records a publish run that failed in the pre-publish gate; the line shipped under `1.5.1` instead.
 

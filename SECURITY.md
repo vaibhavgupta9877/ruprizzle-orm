@@ -2,7 +2,7 @@
 
 ## Supported versions
 
-`1.6.0` is the current stable release on crates.io, published 2026-10-03 for all
+`1.8.0` is the current stable release on crates.io, published 2026-12-10 for all
 twelve crates. `1.5.2` was never published; its security fixes ship in `1.6.0`. The `v1.0.0`, `v1.0.1` and `v1.5.0` git tags never produced a
 package — their publish runs did not upload anything. Confirm the current
 registry state with `scripts/check-release-state.sh`.
@@ -12,7 +12,8 @@ Fixes are developed against `main`.
 
 | Version | Supported |
 |---|---|
-| `1.6.0` (current on crates.io) | ✅ |
+| `1.8.0` (current on crates.io) | ✅ |
+| `1.6.0` | ❌ — upgrade to `1.8.0` (`url`, `serde_json` advisory fixes) |
 | `1.5.1` | ❌ — upgrade to `1.6.0` (Studio CSRF, DNS-rebinding and read-only fixes) |
 | `1.0.0-rc.1` | ❌ — upgrade to `1.6.0` |
 | `main` / source builds | ✅ — best effort, no published artifact |
