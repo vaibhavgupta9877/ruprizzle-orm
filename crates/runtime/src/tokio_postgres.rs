@@ -592,6 +592,10 @@ impl ToSql for Value {
 
 /// Strips the `driver=tokio-postgres` routing parameter from a PostgreSQL URL
 /// so the remainder can be parsed by `tokio_postgres::Config`.
+///
+/// Also translates `schema=<name>` (accepted by `sqlx` / Prisma URLs) into
+/// `options=-c%20search_path%3D<name>` when `options=` is not already set, since
+/// `tokio_postgres::Config` rejects unknown `schema` query parameters.
 fn strip_driver_param(url: &str) -> (bool, String) {
     let Some((base, query)) = url.split_once('?') else {
         return (false, url.to_owned());
@@ -602,6 +606,11 @@ fn strip_driver_param(url: &str) -> (bool, String) {
     for part in query.split('&') {
         if part == "driver=tokio-postgres" || part.starts_with("driver=tokio-postgres&") {
             uses_native = true;
+            continue;
+        }
+        // `sqlx` / Prisma URLs sometimes include `?schema=...`, which
+        // `tokio_postgres::Config::from_str` rejects as an unknown parameter.
+        if part.starts_with("schema=") {
             continue;
         }
         parts.push(part);
