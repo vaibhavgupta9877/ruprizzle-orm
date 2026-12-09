@@ -14,11 +14,36 @@ use ruprizzle_parser::naming;
 /// Returns a map from file path (relative to the output directory) to file
 /// contents. The caller is responsible for atomic, idempotent disk writes.
 pub fn generate_all(schema: &Schema) -> BTreeMap<String, String> {
+    generate_all_inner(schema, false)
+}
+
+/// Generate all source files for a schema plus TypedSQL queries from `sql_files`.
+///
+/// When `sql_files` is non-empty, emits `sql.rs` and exposes `pub mod sql;` in
+/// `mod.rs`.
+///
+/// # Errors
+///
+/// Returns an error if any TypedSQL file has invalid annotations or types.
+pub fn generate_all_with_sql(
+    schema: &Schema,
+    sql_files: &[crate::typed_sql::TypedSqlFile],
+) -> Result<BTreeMap<String, String>, String> {
+    if sql_files.is_empty() {
+        return Ok(generate_all(schema));
+    }
+    let mut files = generate_all_inner(schema, true);
+    let sql_src = crate::typed_sql::generate_typed_sql_mod(sql_files)?;
+    files.insert("sql.rs".to_owned(), sql_src);
+    Ok(files)
+}
+
+fn generate_all_inner(schema: &Schema, has_sql: bool) -> BTreeMap<String, String> {
     let mut files = BTreeMap::new();
 
     files.insert("_generated.rs".to_owned(), generated_rs(schema));
     files.insert("enums.rs".to_owned(), enums_rs(schema));
-    files.insert("mod.rs".to_owned(), mod_rs(schema));
+    files.insert("mod.rs".to_owned(), mod_rs_inner(schema, has_sql));
 
     for model in schema.models.values() {
         let path = format!("{}.rs", safe_module_name(model.name.as_str()));
@@ -198,8 +223,8 @@ fn emit_enum(e: &EnumDef, is_postgres: bool) -> TokenStream {
     }
 }
 
-fn mod_rs(schema: &Schema) -> String {
-    let mods: Vec<_> = schema
+fn mod_rs_inner(schema: &Schema, has_sql: bool) -> String {
+    let mut mods: Vec<_> = schema
         .models
         .values()
         .map(|m| {
@@ -207,6 +232,9 @@ fn mod_rs(schema: &Schema) -> String {
             quote! { pub mod #module; }
         })
         .collect();
+    if has_sql {
+        mods.push(quote! { pub mod sql; });
+    }
 
     let uses: Vec<_> = schema
         .models

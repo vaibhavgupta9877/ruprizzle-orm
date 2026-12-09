@@ -21,7 +21,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use clap::{Parser, Subcommand};
 use notify::{RecursiveMode, Watcher};
 use ruprizzle::{Executor, Pool, Tx};
-use ruprizzle_codegen::generate_all;
+use ruprizzle_codegen::{TypedSqlFile, generate_all_with_sql};
 use ruprizzle_core::SchemaError;
 use ruprizzle_core::ir::{DatasourceUrl, Provider, Schema};
 use ruprizzle_dialect::{check_schema_capabilities, dialect_for};
@@ -506,12 +506,14 @@ fn generate_from(
     schema: &Schema,
     source: &str,
     out_dir: &Path,
+    sql_dir: Option<&Path>,
     warnings: Vec<SchemaError>,
 ) -> Result<String, Box<dyn std::error::Error + Send + Sync>> {
     print_warnings(source, warnings);
 
     let mod_existed = out_dir.join("mod.rs").exists();
-    let files = generate_all(schema);
+    let sql_files = load_typed_sql_files(sql_dir)?;
+    let files = generate_all_with_sql(schema, &sql_files)?;
     write_generated_files(out_dir, &files)?;
 
     let hash = schema.fingerprint();
@@ -528,10 +530,39 @@ fn generate_from(
     Ok(hash)
 }
 
+fn load_typed_sql_files(
+    sql_dir: Option<&Path>,
+) -> Result<Vec<TypedSqlFile>, Box<dyn std::error::Error + Send + Sync>> {
+    let Some(dir) = sql_dir else {
+        return Ok(Vec::new());
+    };
+    if !dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut entries = Vec::new();
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        let path = entry.path();
+        if path.extension().and_then(|s| s.to_str()) == Some("sql") {
+            let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
+                continue;
+            };
+            let sql = std::fs::read_to_string(&path)?;
+            entries.push(TypedSqlFile {
+                name: stem.to_owned(),
+                sql,
+            });
+        }
+    }
+    entries.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(entries)
+}
+
 fn generate(schema_path: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let (schema, source, warnings) = parse_schema(schema_path)?;
     let out_dir = output_dir(schema_path, &schema);
-    let _ = generate_from(&schema, &source, &out_dir, warnings)?;
+    let sql_dir = Path::new(schema_path).parent().map(|p| p.join("sql"));
+    let _ = generate_from(&schema, &source, &out_dir, sql_dir.as_deref(), warnings)?;
     Ok(())
 }
 
@@ -611,7 +642,7 @@ fn try_generate(
         return Ok(());
     }
     let out_dir = output_dir(schema_path, &schema);
-    let _ = generate_from(&schema, &source, &out_dir, warnings)?;
+    let _ = generate_from(&schema, &source, &out_dir, None, warnings)?;
     *last_hash = Some(hash);
     Ok(())
 }
@@ -807,7 +838,7 @@ async fn migrate_dev(
     }
 
     let out_dir = output_dir(schema_path, &schema);
-    let _ = generate_from(&schema, &source, &out_dir, Vec::new())?;
+    let _ = generate_from(&schema, &source, &out_dir, None, Vec::new())?;
     save_snapshot(&snapshot, &schema)?;
 
     Ok(())
@@ -858,7 +889,7 @@ async fn migrate_reset(
     }
 
     let out_dir = output_dir(schema_path, &schema);
-    let _ = generate_from(&schema, &source, &out_dir, Vec::new())?;
+    let _ = generate_from(&schema, &source, &out_dir, None, Vec::new())?;
     save_snapshot(&snapshot_path(migrations_dir), &schema)?;
 
     println!("Reset complete");
